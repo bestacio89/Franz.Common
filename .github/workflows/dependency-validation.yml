@@ -48,6 +48,7 @@ jobs:
         run: |
           set -o pipefail
           dotnet restore Franz.Common.slnx --force-evaluate -p:NuGetAudit=true -p:NuGetAuditLevel=low 2>&1 | tee restore-audit.log
+          dotnet restore benchmarks/Franz.Common.EntityFramework.Auditing.Benchmarks/Franz.Common.EntityFramework.Auditing.Benchmarks.csproj --force-evaluate -p:NuGetAudit=true -p:NuGetAuditLevel=low 2>&1 | tee -a restore-audit.log
           if grep -E 'NU190[1-4]' restore-audit.log; then
             echo "vulnerabilities_found=true" >> "$GITHUB_OUTPUT"
             echo "::warning::NuGet restore reported vulnerable packages; build and tests will still run for diagnosis."
