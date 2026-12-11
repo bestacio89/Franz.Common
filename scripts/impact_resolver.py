@@ -55,6 +55,8 @@ def changed_files(base_ref: str, head_ref: str) -> list[str]:
 
 
 def _parse_package_versions(xml_content: str) -> dict[str, tuple[str, str]]:
+    if not xml_content.strip():
+        return {}
     try:
         root = ET.fromstring(xml_content)
     except ET.ParseError as error:
@@ -94,10 +96,10 @@ def changed_central_package_ids(base_ref: str, head_ref: str) -> list[str]:
         text=True,
         encoding="utf-8",
     )
-    if base_result.returncode != 0 or head_result.returncode != 0:
-        raise RuntimeError("Unable to read both versions of Directory.Packages.props from Git.")
-    before = _parse_package_versions(base_result.stdout)
-    after = _parse_package_versions(head_result.stdout)
+    # A newly introduced or deleted central catalog is a valid diff state.
+    # The PR diff command has already validated both Git refs.
+    before = _parse_package_versions(base_result.stdout if base_result.returncode == 0 else "")
+    after = _parse_package_versions(head_result.stdout if head_result.returncode == 0 else "")
     changed = {
         key for key in set(before) | set(after)
         if before.get(key) != after.get(key)
