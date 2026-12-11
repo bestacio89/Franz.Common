@@ -21,7 +21,7 @@ class ImpactReportTests(unittest.TestCase):
         self.assertEqual("Passed",r["comparison"]["selectedSuiteCoverage"])
         self.assertEqual("Passed",r["comparison"]["fullMatrixCoverage"])
         self.assertEqual("Passed",r["suiteResults"]["quality"]["status"])
-        self.assertIn("database",r["comparison"]["unselectedButExecutedSuites"])
+        self.assertIn("database",r["comparison"]["unselectedSuiteResults"])
     def test_missing_summary_is_not_evaluated(self):
         (self.root/"core"/"artifacts"/"test-results"/"core"/"summary.json").unlink()
         r=impact_report.aggregate(self.plan,self.manifest,self.root,self.jobs)
