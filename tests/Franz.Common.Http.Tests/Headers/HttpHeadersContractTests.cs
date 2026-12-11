@@ -16,7 +16,7 @@ public sealed class HttpHeadersContractTests
     {
         var accessor = new HeaderContextAccessor(
             new HttpContextAccessor(),
-            new SystemTextJsonSerializer([]));
+            CreateSerializer());
 
         var headers = accessor.ListAll();
 
@@ -32,7 +32,7 @@ public sealed class HttpHeadersContractTests
             new StringValues(["correlation-1", " ", "correlation-2"]);
         var accessor = new HeaderContextAccessor(
             new HttpContextAccessor { HttpContext = context },
-            new SystemTextJsonSerializer([]));
+            CreateSerializer());
 
         var headers = accessor.ListAll();
 
@@ -49,7 +49,7 @@ public sealed class HttpHeadersContractTests
         context.Request.Headers["X-Request-Metadata"] = """{"requestId":"req-123","attempt":2}""";
         var accessor = new HeaderContextAccessor(
             new HttpContextAccessor { HttpContext = context },
-            new SystemTextJsonSerializer([]));
+            CreateSerializer());
 
         accessor.TryGetValue<RequestMetadata>("X-Request-Metadata", out var metadata).Should().BeTrue();
 
@@ -101,6 +101,7 @@ public sealed class HttpHeadersContractTests
     public void AddHttpHeaderContext_RegistersContextAccessorAndHttpContextAccessor()
     {
         var services = new ServiceCollection();
+        services.AddSingleton<IJsonSerializer>(CreateSerializer());
 
         services.AddHttpHeaderContext();
 
@@ -122,5 +123,6 @@ public sealed class HttpHeadersContractTests
             .Should().NotBeNull();
     }
 
-    private sealed record RequestMetadata(string RequestId, int Attempt);
+    private static SystemTextJsonSerializer CreateSerializer()
+        => new([], HttpHeadersTestJsonContext.Default);
 }

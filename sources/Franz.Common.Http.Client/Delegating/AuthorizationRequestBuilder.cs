@@ -1,5 +1,4 @@
 using Franz.Common.Headers;
-using Microsoft.Extensions.Primitives;
 using System.Net.Http.Headers;
 
 namespace Franz.Common.Http.Client.Delegating;
@@ -20,9 +19,9 @@ public sealed class AuthorizationRequestBuilder : IRequestBuilder
 
     return _headerContextAccessor.TryGetValue(
              HeaderConstants.Authorization,
-             out StringValues values)
-           && values.Count > 0
-           && !StringValues.IsNullOrEmpty(values);
+             out var values)
+           && values.Length > 0
+           && !string.IsNullOrWhiteSpace(values[0]);
   }
 
   public void Build(HttpRequestMessage request)
@@ -32,7 +31,7 @@ public sealed class AuthorizationRequestBuilder : IRequestBuilder
 
     if (!_headerContextAccessor.TryGetValue(
           HeaderConstants.Authorization,
-          out StringValues values))
+          out var values))
       return;
 
     var token = values.FirstOrDefault();
