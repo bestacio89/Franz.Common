@@ -2,13 +2,13 @@
 	<Import Project="..\..\common.targets" />
 
 	<ItemGroup>
-		<PackageReference Include="FluentAssertions" Version="8.10.0">
+		<PackageReference Include="FluentAssertions">
 			<PrivateAssets>none</PrivateAssets>
 		</PackageReference>
-		<PackageReference Include="Moq.AutoMock" Version="4.0.2">
+		<PackageReference Include="Moq.AutoMock">
 			<PrivateAssets>none</PrivateAssets>
 		</PackageReference>
-		<PackageReference Include="MockQueryable.Moq" Version="10.0.8" />
+		<PackageReference Include="MockQueryable.Moq" />
 	</ItemGroup>
 
 	<ItemGroup>
