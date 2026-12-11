@@ -24,22 +24,8 @@ public sealed class CosmosFixture : IAsyncLifetime
   {
     await Container.StartAsync();
 
-    // Use the endpoint and transport contract exposed by Testcontainers.
-    // The Cosmos DB Linux emulator is served over HTTP; constructing an HTTPS
-    // localhost URL can reach the emulator while identifying the wrong account.
-    using (var readinessHttpClient = Container.HttpClient)
-    using (var readinessClient = new CosmosClient(
-      Container.GetConnectionString(),
-      new CosmosClientOptions
-      {
-        ConnectionMode = ConnectionMode.Gateway,
-        HttpClientFactory = () => readinessHttpClient
-      }))
-    {
-      await readinessClient.ReadAccountAsync();
-    }
-
-    _endpoint = Container.GetAccountEndpoint();
+    var port = Container.GetMappedPublicPort(8081);
+    _endpoint = $"https://localhost:{port}/";
 
     AppContext.SetSwitch(
       "System.Net.Http.SocketsHttpHandler.Http2UnencryptedSupport",
