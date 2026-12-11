@@ -157,17 +157,30 @@ def read_package_dependencies(
         for package_id, metadata in dependencies.items():
             framework_dependencies[package_id.casefold()] = metadata
 
+    missing_direct = set(direct_references) - set(framework_dependencies)
+    if missing_direct:
+        missing_names = sorted(direct_references[key]["id"] for key in missing_direct)
+        raise ValueError(
+            f"Direct PackageReference items are absent from restore metadata for "
+            f"{repo_path(project, ROOT)}: {', '.join(missing_names)}"
+        )
+
     resolved_versions: dict[str, set[str]] = {}
+    resolved_ids: dict[str, str] = {}
     targets = assets.get("targets", {})
     if not isinstance(targets, dict):
         raise ValueError(f"Malformed restore targets in {assets_path}.")
     for target in targets.values():
         if not isinstance(target, dict):
             raise ValueError(f"Malformed restore target in {assets_path}.")
-        for package_key in target:
+        for package_key, metadata in target.items():
+            if isinstance(metadata, dict) and metadata.get("type") == "project":
+                continue
             package_id, separator, version = package_key.rpartition("/")
             if separator and package_id and version:
-                resolved_versions.setdefault(package_id.casefold(), set()).add(version)
+                normalized_id = package_id.casefold()
+                resolved_ids.setdefault(normalized_id, package_id)
+                resolved_versions.setdefault(normalized_id, set()).add(version)
 
     package_ids = set(direct_references) | set(resolved_versions)
     dependencies: list[dict[str, Any]] = []
@@ -180,7 +193,7 @@ def read_package_dependencies(
                 f"{repo_path(project, ROOT)} is absent from resolved restore targets."
             )
         dependencies.append({
-            "id": direct["id"] if direct else normalized_id,
+            "id": direct["id"] if direct else resolved_ids[normalized_id],
             "direct": direct is not None,
             "requestedVersion": direct["requestedVersion"] if direct else None,
             "resolvedVersions": versions,

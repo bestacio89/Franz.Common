@@ -189,7 +189,7 @@ class ProjectGraphTests(unittest.TestCase):
                 },
                 {
                     "project": "tests/Consumer/Consumer.csproj",
-                    "id": "transitive.package",
+                    "id": "Transitive.Package",
                     "direct": False,
                     "requestedVersion": None,
                     "resolvedVersions": ["4.5.6"],
