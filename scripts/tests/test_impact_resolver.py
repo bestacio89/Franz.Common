@@ -12,6 +12,7 @@ import impact_resolver
 class ImpactResolverTests(unittest.TestCase):
     def setUp(self) -> None:
         self.graph = {
+            "schemaVersion": 2,
             "projects": [
                 {"path": "sources/Library/Library.csproj"},
                 {"path": "sources/Consumer/Consumer.csproj"},
