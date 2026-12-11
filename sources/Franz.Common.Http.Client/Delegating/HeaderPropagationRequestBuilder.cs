@@ -1,6 +1,4 @@
-using Franz.Common.Extensions;
 using Franz.Common.Headers;
-using Microsoft.Extensions.Primitives;
 
 namespace Franz.Common.Http.Client.Delegating;
 
@@ -33,15 +31,15 @@ public sealed class HeaderPropagationRequestBuilder : IRequestBuilder
   {
     foreach (var headerName in _headersToPropagate)
     {
-      if (!_headerContextAccessor.TryGetValue(headerName, out StringValues values))
+      if (!_headerContextAccessor.TryGetValue(headerName, out var values))
         continue;
 
-      if (StringValues.IsNullOrEmpty(values))
+      if (values.Length == 0 || values.All(string.IsNullOrEmpty))
         continue;
 
-      // HttpClient handles multi-values correctly
+      // HttpClient handles multi-values correctly.
       request.Headers.Remove(headerName);
-      request.Headers.Add(headerName, values.ToArray());
+      request.Headers.Add(headerName, values);
     }
   }
 }

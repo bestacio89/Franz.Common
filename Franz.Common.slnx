@@ -91,6 +91,8 @@
     <Project Path="tests/Franz.Common.EntityFramework.MariaDB.Tests/Franz.Common.EntityFramework.MariaDB.Tests.csproj" />
     <Project Path="tests/Franz.Common.EntityFramework.MySql.Tests/Franz.Common.EntityFramework.MySql.Tests.csproj" />
     <Project Path="tests/Franz.Common.EntityFramework.SQLServer.Tests/Franz.Common.EntityFramework.SQLServer.Tests.csproj" />
+    <Project Path="tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj" />
+    <Project Path="tests/Franz.Common.Http.Integration.Tests/Franz.Common.Http.Integration.Tests.csproj" />
     <Project Path="tests/Franz.Common.Integration.Test/Franz.Common.Integration.Tests.csproj" />
     <Project Path="tests/Franz.Common.Logging.Tests/Franz.Common.Logging.Tests.csproj" />
     <Project Path="tests/Franz.Common.Mapping.Tests/Franz.Common.Mapping.Tests.csproj" />

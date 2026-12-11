@@ -7,8 +7,8 @@
 
 
   <ItemGroup>
-    <PackageReference Include="MongoDB.Driver" Version="3.12.0" />
-    <PackageReference Include="SharpCompress" Version="0.50.7" />
+    <PackageReference Include="MongoDB.Driver" />
+    <PackageReference Include="SharpCompress" />
   </ItemGroup>
 
   <ItemGroup>
