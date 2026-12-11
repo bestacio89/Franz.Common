@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT_DIRECTORIES = ("sources", "tests", "benchmarks")
 EXCLUDED_DIRECTORY_NAMES = {".git", "bin", "obj", ".venv", "node_modules"}
 QUERY_PROPERTIES = "MSBuildProjectFullPath,MSBuildAllProjects,TargetPath"
-QUERY_ITEMS = "ProjectReference,Analyzer,Compile,AdditionalFiles"
+QUERY_ITEMS = "ProjectReference,Analyzer,Compile,AdditionalFiles,PackageReference"
 
 
 def repo_path(path: Path, root: Path) -> str:
@@ -108,6 +108,85 @@ def _is_inside(path: Path, root: Path) -> bool:
         return False
 
 
+
+def read_package_dependencies(
+    project: Path,
+    items: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Read direct and resolved package ownership from evaluated references and restore assets."""
+    direct_references: dict[str, dict[str, str | None]] = {}
+    for item in _item_list(items, "PackageReference"):
+        package_id = item.get("Identity") or item.get("Include")
+        if not isinstance(package_id, str) or not package_id.strip():
+            raise ValueError(
+                f"PackageReference in {repo_path(project, ROOT)} has no package identity."
+            )
+        normalized_id = package_id.casefold()
+        version = item.get("Version")
+        if version is not None and not isinstance(version, str):
+            version = str(version)
+        direct_references[normalized_id] = {
+            "id": package_id,
+            "requestedVersion": version,
+        }
+
+    if not direct_references:
+        return []
+
+    assets_path = project.parent / "obj" / "project.assets.json"
+    if not assets_path.is_file():
+        raise ValueError(
+            f"Restore assets are missing for {repo_path(project, ROOT)}: "
+            f"{repo_path(assets_path, ROOT)}"
+        )
+    try:
+        assets = json.loads(assets_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(
+            f"Unable to read restore assets for {repo_path(project, ROOT)}: {error}"
+        ) from error
+
+    framework_dependencies: dict[str, dict[str, Any]] = {}
+    frameworks = assets.get("project", {}).get("frameworks", {})
+    if not isinstance(frameworks, dict):
+        raise ValueError(f"Malformed framework dependencies in {assets_path}.")
+    for framework in frameworks.values():
+        dependencies = framework.get("dependencies", {})
+        if not isinstance(dependencies, dict):
+            raise ValueError(f"Malformed package dependencies in {assets_path}.")
+        for package_id, metadata in dependencies.items():
+            framework_dependencies[package_id.casefold()] = metadata
+
+    resolved_versions: dict[str, set[str]] = {}
+    targets = assets.get("targets", {})
+    if not isinstance(targets, dict):
+        raise ValueError(f"Malformed restore targets in {assets_path}.")
+    for target in targets.values():
+        if not isinstance(target, dict):
+            raise ValueError(f"Malformed restore target in {assets_path}.")
+        for package_key in target:
+            package_id, separator, version = package_key.rpartition("/")
+            if separator and package_id and version:
+                resolved_versions.setdefault(package_id.casefold(), set()).add(version)
+
+    package_ids = set(direct_references) | set(resolved_versions)
+    dependencies: list[dict[str, Any]] = []
+    for normalized_id in sorted(package_ids):
+        direct = direct_references.get(normalized_id)
+        versions = sorted(resolved_versions.get(normalized_id, set()))
+        if direct is not None and not versions:
+            raise ValueError(
+                f"Direct package '{direct['id']}' declared by "
+                f"{repo_path(project, ROOT)} is absent from resolved restore targets."
+            )
+        dependencies.append({
+            "id": direct["id"] if direct else normalized_id,
+            "direct": direct is not None,
+            "requestedVersion": direct["requestedVersion"] if direct else None,
+            "resolvedVersions": versions,
+        })
+    return dependencies
+
 def build_graph(evaluations: list[dict[str, Any]], root: Path = ROOT) -> dict[str, Any]:
     root = root.resolve()
     nodes: dict[str, dict[str, Any]] = {}
@@ -137,6 +216,7 @@ def build_graph(evaluations: list[dict[str, Any]], root: Path = ROOT) -> dict[st
     edges: set[tuple[str, str, str, str]] = set()
     file_owners: dict[str, set[str]] = {}
     imported_files: dict[str, set[str]] = {}
+    package_dependencies: list[dict[str, Any]] = []
     unresolved_references: list[dict[str, str]] = []
     unresolved_analyzers: list[dict[str, str]] = []
 
@@ -146,6 +226,12 @@ def build_graph(evaluations: list[dict[str, Any]], root: Path = ROOT) -> dict[st
         project_directory = project.parent
         properties = evaluation["properties"]
         items = evaluation["items"]
+
+        for dependency in read_package_dependencies(project, items):
+            package_dependencies.append({
+                "project": project_id,
+                **dependency,
+            })
 
         for item in _item_list(items, "ProjectReference"):
             target = resolve_item_path(item, project_directory)
@@ -211,6 +297,12 @@ def build_graph(evaluations: list[dict[str, Any]], root: Path = ROOT) -> dict[st
         "importedFiles": {
             path: sorted(owners) for path, owners in sorted(imported_files.items())
         },
+        "packageDependencies": sorted(
+            package_dependencies,
+            key=lambda item: (
+                item["project"], item["id"].casefold(), item["direct"] is False
+            ),
+        ),
         "unresolvedProjectReferences": sorted(
             unresolved_references, key=lambda item: (item["from"], item["reference"])
         ),
@@ -271,6 +363,24 @@ def validate_graph(graph: dict[str, Any]) -> None:
     for path, owners in graph["importedFiles"].items():
         if not owners or not set(owners).issubset(project_ids):
             raise ValueError(f"Invalid imported-file ownership for '{path}': {owners!r}")
+
+    package_owners: set[tuple[str, str]] = set()
+    for dependency in graph.get("packageDependencies", []):
+        project = dependency.get("project")
+        package_id = dependency.get("id")
+        if project not in project_ids or not isinstance(package_id, str) or not package_id:
+            raise ValueError(f"Invalid package dependency ownership: {dependency!r}")
+        identity = (project, package_id.casefold())
+        if identity in package_owners:
+            raise ValueError(
+                f"Duplicate package dependency ownership for '{project}' / '{package_id}'."
+            )
+        package_owners.add(identity)
+        versions = dependency.get("resolvedVersions")
+        if not isinstance(versions, list) or not versions:
+            raise ValueError(
+                f"Package dependency '{package_id}' in '{project}' has no resolved version."
+            )
 
 
 def create_graph(configuration: str, max_workers: int = 4) -> dict[str, Any]:
