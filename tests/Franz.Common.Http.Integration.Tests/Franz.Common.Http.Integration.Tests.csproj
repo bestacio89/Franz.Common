@@ -15,16 +15,9 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\sources\Franz.Common.Http\Franz.Common.Http.csproj" />
-    <ProjectReference Include="..\..\sources\Franz.Common.Http.Authentication\Franz.Common.Http.Authentication.csproj" />
-    <ProjectReference Include="..\..\sources\Franz.Common.Http.Bootstrap\Franz.Common.Http.Bootstrap.csproj" />
-    <ProjectReference Include="..\..\sources\Franz.Common.Http.Client\Franz.Common.Http.Client.csproj" />
-    <ProjectReference Include="..\..\sources\Franz.Common.Http.Documentation\Franz.Common.Http.Documentation.csproj" />
-    <ProjectReference Include="..\..\sources\Franz.Common.Http.EntityFramework\Franz.Common.Http.EntityFramework.csproj" />
-    <ProjectReference Include="..\..\sources\Franz.Common.Http.Headers\Franz.Common.Http.Headers.csproj" />
-    <ProjectReference Include="..\..\sources\Franz.Common.Http.Identity\Franz.Common.Http.Identity.csproj" />
-    <ProjectReference Include="..\..\sources\Franz.Common.Http.Messaging\Franz.Common.Http.Messaging.csproj" />
-    <ProjectReference Include="..\..\sources\Franz.Common.Http.MultiTenancy\Franz.Common.Http.MultiTenancy.csproj" />
-    <ProjectReference Include="..\..\sources\Franz.Common.Http.Refit\Franz.Common.Http.Refit.csproj" />
+    <ProjectReference Include="..\\..\\sources\\Franz.Common.Http\\Franz.Common.Http.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
   </ItemGroup>
 </Project>
