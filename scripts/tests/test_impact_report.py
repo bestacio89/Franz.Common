@@ -41,6 +41,42 @@ class ImpactReportTests(unittest.TestCase):
         self.plan["selectedSuites"]=["unknown"]
         with self.assertRaises(ValueError): impact_report.aggregate(self.plan,self.manifest,self.root,self.jobs)
 
+    def test_selective_execution_accepts_intentional_unselected_skips(self):
+        self.plan["executionMode"] = "selective"
+        self.jobs["database"] = "skipped"
+        self.jobs["integration"] = "skipped"
+        self.jobs["messaging"] = "skipped"
+
+        report = impact_report.aggregate(self.plan, self.manifest, self.root, self.jobs)
+
+        self.assertEqual("Passed", report["comparison"]["selectedSuiteCoverage"])
+        self.assertEqual("Not evaluated", report["comparison"]["fullMatrixCoverage"])
+        self.assertEqual(
+            "Skipped",
+            report["suiteResults"]["database"]["status"],
+        )
+        self.assertIn(
+            "Intentionally not executed",
+            report["suiteResults"]["database"]["detail"],
+        )
+
+    def test_selected_suite_skip_does_not_count_as_passing_evidence(self):
+        self.plan["executionMode"] = "selective"
+        self.jobs["core"] = "skipped"
+
+        report = impact_report.aggregate(self.plan, self.manifest, self.root, self.jobs)
+
+        self.assertEqual("Failed", report["comparison"]["selectedSuiteCoverage"])
+
+    def test_unselected_failure_remains_visible_during_selective_execution(self):
+        self.plan["executionMode"] = "selective"
+        self.jobs["database"] = "failure"
+
+        report = impact_report.aggregate(self.plan, self.manifest, self.root, self.jobs)
+
+        self.assertEqual("Failed", report["comparison"]["fullMatrixCoverage"])
+        self.assertEqual("Failed", report["suiteResults"]["database"]["status"])
+
     def test_markdown_uses_actual_line_breaks(self):
         report=impact_report.aggregate(self.plan,self.manifest,self.root,self.jobs)
         rendered=impact_report.markdown(report)

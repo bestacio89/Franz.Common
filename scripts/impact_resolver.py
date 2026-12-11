@@ -138,6 +138,7 @@ def resolve_impact(
     manifest: dict[str, Any],
     files: list[str],
     central_package_ids: list[str] | None = None,
+    force_full: bool = False,
 ) -> dict[str, Any]:
     projects = graph.get("projects")
     edges = graph.get("edges")
@@ -161,7 +162,9 @@ def resolve_impact(
     seeds: set[str] = set()
     normalized_files = sorted({path.replace("\\", "/").removeprefix("./") for path in files})
 
-    if not normalized_files:
+    if force_full:
+        fallback_reasons.append("Full validation is required for this workflow event.")
+    elif not normalized_files:
         fallback_reasons.append("The PR diff contains no changed files.")
 
     package_ids = {package_id.casefold() for package_id in (central_package_ids or [])}
@@ -270,7 +273,7 @@ def resolve_impact(
     return {
         "schemaVersion": 1,
         "mode": mode,
-        "executionMode": "shadow",
+        "executionMode": "full" if mode == "full-fallback" else "selective",
         "fallbackReasons": sorted(set(fallback_reasons)),
         "changedFiles": normalized_files,
         "changedCentralPackages": sorted(central_package_ids or []),
@@ -298,12 +301,27 @@ def display_path(path: Path) -> str:
     except ValueError:
         return str(resolved)
 
+def write_github_outputs(path: Path, plan: dict[str, Any], manifest: dict[str, Any]) -> None:
+    selected = set(plan["selectedSuites"])
+    lines = [
+        f"mode={plan['mode']}",
+        f"execution_mode={plan['executionMode']}",
+    ]
+    for suite_name in sorted(manifest["suites"]):
+        output_name = suite_name.replace("-", "_")
+        lines.append(f"run_{output_name}={'true' if suite_name in selected else 'false'}")
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write("\n".join(lines) + "\n")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Resolve PR changes against the evaluated MSBuild dependency graph."
+        description="Resolve changed files against the evaluated MSBuild dependency graph."
     )
-    parser.add_argument("--base-ref", required=True)
-    parser.add_argument("--head-ref", required=True)
+    parser.add_argument("--base-ref")
+    parser.add_argument("--head-ref")
+    parser.add_argument("--full-validation", action="store_true")
+    parser.add_argument("--github-output", type=Path)
     parser.add_argument("--graph", type=Path, default=GRAPH_PATH)
     parser.add_argument("--manifest", type=Path, default=MANIFEST_PATH)
     parser.add_argument("--output", type=Path, default=ROOT / "artifacts" / "impact-graph" / "impact-plan.json")
@@ -312,14 +330,24 @@ def main() -> int:
     try:
         graph = load_json(args.graph)
         manifest = load_json(args.manifest)
-        files = changed_files(args.base_ref, args.head_ref)
-        package_ids = (
-            changed_central_package_ids(args.base_ref, args.head_ref)
-            if "Directory.Packages.props" in files else []
+        if args.full_validation:
+            files = []
+            package_ids = []
+        else:
+            if not args.base_ref or not args.head_ref:
+                raise ValueError("--base-ref and --head-ref are required unless --full-validation is set.")
+            files = changed_files(args.base_ref, args.head_ref)
+            package_ids = (
+                changed_central_package_ids(args.base_ref, args.head_ref)
+                if "Directory.Packages.props" in files else []
+            )
+        plan = resolve_impact(
+            graph, manifest, files, package_ids, force_full=args.full_validation
         )
-        plan = resolve_impact(graph, manifest, files, package_ids)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(plan, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        if args.github_output:
+            write_github_outputs(args.github_output, plan, manifest)
     except (OSError, json.JSONDecodeError, RuntimeError, ValueError) as error:
         print(f"::error::Impact resolution failed: {error}", file=sys.stderr)
         return 2

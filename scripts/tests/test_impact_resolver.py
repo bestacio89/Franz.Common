@@ -148,6 +148,19 @@ class ImpactResolverTests(unittest.TestCase):
     def test_empty_central_package_catalog_is_valid_baseline(self) -> None:
         self.assertEqual({}, impact_resolver._parse_package_versions(""))
 
+    def test_forced_full_validation_selects_every_suite(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            [],
+            force_full=True,
+        )
+
+        self.assertEqual("full-fallback", plan["mode"])
+        self.assertEqual("full", plan["executionMode"])
+        self.assertEqual(["core", "integration"], plan["selectedSuites"])
+        self.assertTrue(any("Full validation is required" in reason for reason in plan["fallbackReasons"]))
+
     def test_empty_diff_falls_back_to_full_validation(self) -> None:
         plan = impact_resolver.resolve_impact(self.graph, self.manifest, [])
 

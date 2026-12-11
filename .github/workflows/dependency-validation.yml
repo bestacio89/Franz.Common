@@ -5,12 +5,17 @@ on:
     branches:
       - develop
       - main
+  push:
+    branches:
+      - develop
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: dependency-validation-v7-${{ github.ref }}
+  group: dependency-validation-v8-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -20,6 +25,13 @@ env:
 jobs:
   quality-gates:
     name: Build, package, AOT, and architecture
+    outputs:
+      impact_execution_mode: ${{ steps.impact_plan.outputs.execution_mode }}
+      run_database: ${{ steps.impact_plan.outputs.run_database }}
+      run_messaging: ${{ steps.impact_plan.outputs.run_messaging }}
+      run_core: ${{ steps.impact_plan.outputs.run_core }}
+      run_integration: ${{ steps.impact_plan.outputs.run_integration }}
+      run_http: ${{ steps.impact_plan.outputs.run_http }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -70,12 +82,24 @@ jobs:
       - name: Validate evaluated MSBuild dependency graph
         run: python3 scripts/project_graph.py --configuration "${{ env.BUILD_CONFIGURATION }}"
 
-      - name: Resolve CI impact in shadow mode
-        run: >-
-          python3 scripts/impact_resolver.py
-          --base-ref "${{ github.event.pull_request.base.sha }}"
-          --head-ref "${{ github.sha }}"
-          --output artifacts/impact-graph/impact-plan.json
+      - name: Resolve CI impact and publish execution plan
+        id: impact_plan
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            python3 scripts/impact_resolver.py \
+              --base-ref "$PR_BASE_SHA" \
+              --head-ref "$GITHUB_SHA" \
+              --github-output "$GITHUB_OUTPUT" \
+              --output artifacts/impact-graph/impact-plan.json
+          else
+            python3 scripts/impact_resolver.py \
+              --full-validation \
+              --github-output "$GITHUB_OUTPUT" \
+              --output artifacts/impact-graph/impact-plan.json
+          fi
 
       - name: Build solution
         run: dotnet build Franz.Common.slnx --configuration Release --no-restore --maxcpucount:1 -p:BuildInParallel=false -p:GeneratePackageOnBuild=false
@@ -213,6 +237,11 @@ jobs:
 
   database-tests:
     name: Database providers
+    needs: quality-gates
+    if: >-
+      always() &&
+      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
+       needs.quality-gates.outputs.run_database == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -243,6 +272,11 @@ jobs:
 
   messaging-tests:
     name: Messaging transports and Sagas
+    needs: quality-gates
+    if: >-
+      always() &&
+      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
+       needs.quality-gates.outputs.run_messaging == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -273,6 +307,11 @@ jobs:
 
   core-tests:
     name: Core framework
+    needs: quality-gates
+    if: >-
+      always() &&
+      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
+       needs.quality-gates.outputs.run_core == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -299,6 +338,11 @@ jobs:
 
   integration-tests:
     name: Cross-cutting integration
+    needs: quality-gates
+    if: >-
+      always() &&
+      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
+       needs.quality-gates.outputs.run_integration == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -329,6 +373,11 @@ jobs:
 
   http-tests:
     name: HTTP framework unit and pipeline tests
+    needs: quality-gates
+    if: >-
+      always() &&
+      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
+       needs.quality-gates.outputs.run_http == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -354,7 +403,7 @@ jobs:
           if-no-files-found: warn
 
   impact-report:
-    name: Impact plan and full-run comparison
+    name: Impact plan and execution evidence
     if: always()
     needs: [quality-gates, native-aot, database-tests, messaging-tests, core-tests, integration-tests, http-tests]
     runs-on: ubuntu-24.04
