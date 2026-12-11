@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 STATES={"Passed","Failed","Skipped","Cancelled","Not evaluated"}
-ENV={"database":"DATABASE_JOB_RESULT","messaging":"MESSAGING_JOB_RESULT","core":"CORE_JOB_RESULT","integration":"INTEGRATION_JOB_RESULT"}
+ENV={"database":"DATABASE_JOB_RESULT","messaging":"MESSAGING_JOB_RESULT","core":"CORE_JOB_RESULT","integration":"INTEGRATION_JOB_RESULT","http":"HTTP_JOB_RESULT"}
 
 def read_json(path:Path)->dict[str,Any]:
     with path.open(encoding="utf-8") as stream: value=json.load(stream)

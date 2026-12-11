@@ -59,6 +59,14 @@
         "tests/Franz.Common.Serialization.AotSmokeTest/Franz.Common.Serialization.AotSmokeTest.csproj"
       ],
       "isolatedProjects": []
+    },
+    "http": {
+      "parallelism": 1,
+      "projects": [
+        "tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj",
+        "tests/Franz.Common.Http.Integration.Tests/Franz.Common.Http.Integration.Tests.csproj"
+      ],
+      "isolatedProjects": []
     }
   }
 }

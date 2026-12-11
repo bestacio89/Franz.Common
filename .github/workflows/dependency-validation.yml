@@ -326,10 +326,37 @@ jobs:
             **/TestResults/*.trx
             container-diagnostics/**
           if-no-files-found: warn
+
+  http-tests:
+    name: HTTP framework unit and pipeline tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Restore
+        run: dotnet restore Franz.Common.slnx --force-evaluate -p:NuGetAudit=true -p:NuGetAuditLevel=low
+      - name: Validate test-suite ownership
+        run: python3 scripts/run-test-suite.py
+      - name: Run HTTP suite
+        run: python3 scripts/run-test-suite.py http --configuration Release --no-restore
+      - name: Upload HTTP reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: http-test-reports
+          path: |
+            artifacts/test-results/**
+            **/TestResults/*.trx
+          if-no-files-found: warn
+
   impact-report:
     name: Impact plan and full-run comparison
     if: always()
-    needs: [quality-gates, native-aot, database-tests, messaging-tests, core-tests, integration-tests]
+    needs: [quality-gates, native-aot, database-tests, messaging-tests, core-tests, integration-tests, http-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -339,6 +366,7 @@ jobs:
       MESSAGING_JOB_RESULT: ${{ needs.messaging-tests.result }}
       CORE_JOB_RESULT: ${{ needs.core-tests.result }}
       INTEGRATION_JOB_RESULT: ${{ needs.integration-tests.result }}
+      HTTP_JOB_RESULT: ${{ needs.http-tests.result }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -372,6 +400,12 @@ jobs:
         with:
           name: integration-test-reports
           path: artifacts/impact-input/integration
+      - name: Download HTTP evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: http-test-reports
+          path: artifacts/impact-input/http
       - name: Aggregate impact and observed full-run results
         shell: bash
         run: |
