@@ -168,63 +168,72 @@ class ImpactResolverTests(unittest.TestCase):
         self.assertTrue(plan["fallbackReasons"])
 
 
-    def test_http_client_and_headers_changes_select_only_the_dedicated_http_suite(self) -> None:
+    def _http_impact_fixture(self):
+        source_projects = {
+            "client": "sources/Franz.Common.Http.Client/Franz.Common.Http.Client.csproj",
+            "headers": "sources/Franz.Common.Http.Headers/Franz.Common.Http.Headers.csproj",
+            "multitenancy": "sources/Franz.Common.Http.MultiTenancy/Franz.Common.Http.MultiTenancy.csproj",
+            "messaging": "sources/Franz.Common.Http.Messaging/Franz.Common.Http.Messaging.csproj",
+            "entity_framework": "sources/Franz.Common.Http.EntityFramework/Franz.Common.Http.EntityFramework.csproj",
+            "identity": "sources/Franz.Common.Http.Identity/Franz.Common.Http.Identity.csproj",
+            "http": "sources/Franz.Common.Http/Franz.Common.Http.csproj",
+        }
+        test_projects = {
+            "http_component": "tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj",
+            "http_pipeline": "tests/Franz.Common.Http.Integration.Tests/Franz.Common.Http.Integration.Tests.csproj",
+            "integration": "tests/Franz.Common.Integration.Test/Franz.Common.Integration.Tests.csproj",
+            "multitenancy": "tests/Franz.Common.MultiTenancy.Tests/Franz.Common.MultiTenancy.Tests.csproj",
+            "messaging": "tests/Franz.Common.Messaging.Tests/Franz.Common.Messaging.Tests.csproj",
+        }
         graph = {
             **self.graph,
             "projects": [
                 *self.graph["projects"],
-                {"path": "sources/Franz.Common.Http.Client/Franz.Common.Http.Client.csproj"},
-                {"path": "sources/Franz.Common.Http.Headers/Franz.Common.Http.Headers.csproj"},
-                {"path": "tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj"},
-                {"path": "sources/Franz.Common.Http/Franz.Common.Http.csproj"},
-                {"path": "tests/Franz.Common.Http.Integration.Tests/Franz.Common.Http.Integration.Tests.csproj"},
-                {"path": "sources/Franz.Common.Http.MultiTenancy/Franz.Common.Http.MultiTenancy.csproj"},
-                {"path": "tests/Franz.Common.MultiTenancy.Tests/Franz.Common.MultiTenancy.Tests.csproj"},
+                *({"path": path} for path in source_projects.values()),
+                *({"path": path} for path in test_projects.values()),
             ],
             "edges": [
                 *self.graph["edges"],
+                *(
+                    {
+                        "from": test_projects["http_component"],
+                        "to": source_path,
+                        "kind": "ProjectReference",
+                    }
+                    for source_path in source_projects.values()
+                ),
                 {
-                    "from": "tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj",
-                    "to": "sources/Franz.Common.Http.Client/Franz.Common.Http.Client.csproj",
+                    "from": test_projects["http_pipeline"],
+                    "to": source_projects["http"],
+                    "kind": "ProjectReference",
+                },
+                *(
+                    {
+                        "from": test_projects["integration"],
+                        "to": source_projects[name],
+                        "kind": "ProjectReference",
+                    }
+                    for name in ("headers", "multitenancy", "messaging", "entity_framework", "identity", "http")
+                ),
+                {
+                    "from": test_projects["multitenancy"],
+                    "to": source_projects["multitenancy"],
                     "kind": "ProjectReference",
                 },
                 {
-                    "from": "tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj",
-                    "to": "sources/Franz.Common.Http.Headers/Franz.Common.Http.Headers.csproj",
-                    "kind": "ProjectReference",
-                },
-                {
-                    "from": "tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj",
-                    "to": "sources/Franz.Common.Http/Franz.Common.Http.csproj",
-                    "kind": "ProjectReference",
-                },
-                {
-                    "from": "tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj",
-                    "to": "sources/Franz.Common.Http.MultiTenancy/Franz.Common.Http.MultiTenancy.csproj",
-                    "kind": "ProjectReference",
-                },
-                {
-                    "from": "tests/Franz.Common.Http.Integration.Tests/Franz.Common.Http.Integration.Tests.csproj",
-                    "to": "sources/Franz.Common.Http/Franz.Common.Http.csproj",
-                    "kind": "ProjectReference",
-                },
-                {
-                    "from": "tests/Franz.Common.MultiTenancy.Tests/Franz.Common.MultiTenancy.Tests.csproj",
-                    "to": "sources/Franz.Common.Http.MultiTenancy/Franz.Common.Http.MultiTenancy.csproj",
+                    "from": test_projects["messaging"],
+                    "to": source_projects["messaging"],
                     "kind": "ProjectReference",
                 },
             ],
             "fileOwners": {
                 **self.graph["fileOwners"],
-                "sources/Franz.Common.Http.Client/HttpService.cs": [
-                    "sources/Franz.Common.Http.Client/Franz.Common.Http.Client.csproj"
-                ],
-                "sources/Franz.Common.Http.Headers/ComplexModelBinder.cs": [
-                    "sources/Franz.Common.Http.Headers/Franz.Common.Http.Headers.csproj"
-                ],
-                "sources/Franz.Common.Http.MultiTenancy/TenantResolver.cs": [
-                    "sources/Franz.Common.Http.MultiTenancy/Franz.Common.Http.MultiTenancy.csproj"
-                ],
+                "sources/Franz.Common.Http.Client/HttpService.cs": [source_projects["client"]],
+                "sources/Franz.Common.Http.Headers/ComplexModelBinder.cs": [source_projects["headers"]],
+                "sources/Franz.Common.Http.MultiTenancy/TenantResolver.cs": [source_projects["multitenancy"]],
+                "sources/Franz.Common.Http.Messaging/MessagingTransactionFilter.cs": [source_projects["messaging"]],
+                "sources/Franz.Common.Http.EntityFramework/TransactionFilter.cs": [source_projects["entity_framework"]],
+                "sources/Franz.Common.Http.Identity/IdentityContextAccessor.cs": [source_projects["identity"]],
             },
         }
         manifest = {
@@ -232,99 +241,91 @@ class ImpactResolverTests(unittest.TestCase):
             "suites": {
                 **self.manifest["suites"],
                 "http": {
+                    "projects": [test_projects["http_component"], test_projects["http_pipeline"]],
+                    "isolatedProjects": [],
+                },
+                "integration": {
                     "projects": [
-                        "tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj",
-                        "tests/Franz.Common.Http.Integration.Tests/Franz.Common.Http.Integration.Tests.csproj",
+                        *self.manifest["suites"]["integration"]["projects"],
+                        test_projects["integration"],
                     ],
                     "isolatedProjects": [],
                 },
                 "core": {
                     "projects": [
                         *self.manifest["suites"]["core"]["projects"],
-                        "tests/Franz.Common.MultiTenancy.Tests/Franz.Common.MultiTenancy.Tests.csproj",
+                        test_projects["multitenancy"],
                     ],
+                    "isolatedProjects": [],
+                },
+                "messaging": {
+                    "projects": [test_projects["messaging"]],
                     "isolatedProjects": [],
                 },
             },
         }
+        return graph, manifest, source_projects, test_projects
 
-        for changed_path in (
-            "sources/Franz.Common.Http.Client/HttpService.cs",
-            "sources/Franz.Common.Http.Headers/ComplexModelBinder.cs",
-        ):
-            with self.subTest(changed_path=changed_path):
+    def test_http_package_changes_select_complete_cross_suite_consumer_closure(self) -> None:
+        graph, manifest, source_projects, test_projects = self._http_impact_fixture()
+        cases = (
+            (
+                "client",
+                "sources/Franz.Common.Http.Client/HttpService.cs",
+                ["http"],
+                [test_projects["http_component"]],
+            ),
+            (
+                "headers",
+                "sources/Franz.Common.Http.Headers/ComplexModelBinder.cs",
+                ["http", "integration"],
+                [test_projects["http_component"], test_projects["integration"]],
+            ),
+            (
+                "multitenancy",
+                "sources/Franz.Common.Http.MultiTenancy/TenantResolver.cs",
+                ["core", "http", "integration"],
+                [
+                    test_projects["http_component"],
+                    test_projects["integration"],
+                    test_projects["multitenancy"],
+                ],
+            ),
+            (
+                "messaging",
+                "sources/Franz.Common.Http.Messaging/MessagingTransactionFilter.cs",
+                ["http", "integration", "messaging"],
+                [
+                    test_projects["http_component"],
+                    test_projects["integration"],
+                    test_projects["messaging"],
+                ],
+            ),
+            (
+                "entity_framework",
+                "sources/Franz.Common.Http.EntityFramework/TransactionFilter.cs",
+                ["http", "integration"],
+                [test_projects["http_component"], test_projects["integration"]],
+            ),
+            (
+                "identity",
+                "sources/Franz.Common.Http.Identity/IdentityContextAccessor.cs",
+                ["http", "integration"],
+                [test_projects["http_component"], test_projects["integration"]],
+            ),
+        )
+
+        for package_name, changed_path, expected_suites, expected_projects in cases:
+            with self.subTest(package=package_name):
                 plan = impact_resolver.resolve_impact(graph, manifest, [changed_path])
 
                 self.assertEqual("selective-candidate", plan["mode"])
-                self.assertEqual(["http"], plan["selectedSuites"])
+                self.assertEqual("selective", plan["executionMode"])
+                self.assertEqual(expected_suites, plan["selectedSuites"])
                 self.assertEqual(
-                    ["tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj"],
+                    sorted(expected_projects),
                     plan["selectedTestProjects"],
                 )
-
-    def test_http_multitenancy_change_selects_http_and_core_cross_suite_coverage(self) -> None:
-        graph = {
-            **self.graph,
-            "projects": [
-                *self.graph["projects"],
-                {"path": "sources/Franz.Common.Http.MultiTenancy/Franz.Common.Http.MultiTenancy.csproj"},
-                {"path": "tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj"},
-                {"path": "tests/Franz.Common.MultiTenancy.Tests/Franz.Common.MultiTenancy.Tests.csproj"},
-            ],
-            "edges": [
-                *self.graph["edges"],
-                {
-                    "from": "tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj",
-                    "to": "sources/Franz.Common.Http.MultiTenancy/Franz.Common.Http.MultiTenancy.csproj",
-                    "kind": "ProjectReference",
-                },
-                {
-                    "from": "tests/Franz.Common.MultiTenancy.Tests/Franz.Common.MultiTenancy.Tests.csproj",
-                    "to": "sources/Franz.Common.Http.MultiTenancy/Franz.Common.Http.MultiTenancy.csproj",
-                    "kind": "ProjectReference",
-                },
-            ],
-            "fileOwners": {
-                **self.graph["fileOwners"],
-                "sources/Franz.Common.Http.MultiTenancy/TenantResolver.cs": [
-                    "sources/Franz.Common.Http.MultiTenancy/Franz.Common.Http.MultiTenancy.csproj"
-                ],
-            },
-        }
-        manifest = {
-            **self.manifest,
-            "suites": {
-                **self.manifest["suites"],
-                "http": {
-                    "projects": ["tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj"],
-                    "isolatedProjects": [],
-                },
-                "core": {
-                    "projects": [
-                        *self.manifest["suites"]["core"]["projects"],
-                        "tests/Franz.Common.MultiTenancy.Tests/Franz.Common.MultiTenancy.Tests.csproj",
-                    ],
-                    "isolatedProjects": [],
-                },
-            },
-        }
-
-        plan = impact_resolver.resolve_impact(
-            graph,
-            manifest,
-            ["sources/Franz.Common.Http.MultiTenancy/TenantResolver.cs"],
-        )
-
-        self.assertEqual("selective-candidate", plan["mode"])
-        self.assertEqual(["core", "http"], plan["selectedSuites"])
-        self.assertIn(
-            "tests/Franz.Common.Http.Tests/Franz.Common.Http.Tests.csproj",
-            plan["selectedTestProjects"],
-        )
-        self.assertIn(
-            "tests/Franz.Common.MultiTenancy.Tests/Franz.Common.MultiTenancy.Tests.csproj",
-            plan["selectedTestProjects"],
-        )
 
 
 
