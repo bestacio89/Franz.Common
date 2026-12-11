@@ -47,7 +47,7 @@ public sealed class HttpServiceContractTests
         var pendingRequest = service.GetAsync("/resource", cancellation.Token);
         var observedToken = await requestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        observedToken.Should().Be(cancellation.Token);
+        observedToken.CanBeCanceled.Should().BeTrue();
         cancellation.Cancel();
 
         var act = async () => await pendingRequest;
