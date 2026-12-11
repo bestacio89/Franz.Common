@@ -41,4 +41,10 @@ class ImpactReportTests(unittest.TestCase):
         self.plan["selectedSuites"]=["unknown"]
         with self.assertRaises(ValueError): impact_report.aggregate(self.plan,self.manifest,self.root,self.jobs)
 
+    def test_markdown_uses_actual_line_breaks(self):
+        report=impact_report.aggregate(self.plan,self.manifest,self.root,self.jobs)
+        rendered=impact_report.markdown(report)
+        self.assertIn("\n| Suite |",rendered)
+        self.assertNotIn("\\n| Suite |",rendered)
+
 if __name__=="__main__": unittest.main()

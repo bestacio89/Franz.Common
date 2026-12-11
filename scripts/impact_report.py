@@ -44,7 +44,7 @@ def quality_state(root:Path,quality_job:str|None,native_job:str|None)->tuple[str
 
 def aggregate(plan:dict[str,Any],manifest:dict[str,Any],root:Path,jobs:dict[str,str|None])->dict[str,Any]:
     suites=manifest.get("suites"); selected=plan.get("selectedSuites")
-    if not isinstance(suites,dict) or not isinstance(selected,list): raise ValueError("Impact plan or suite manifest is malformed.")
+    if not isinstance(suites,dict) or not isinstance(selected,list) or not selected: raise ValueError("Impact plan or suite manifest is malformed or selects no suites.")
     if any(not isinstance(s,str) or s not in suites for s in selected): raise ValueError("Impact plan selects a suite absent from the manifest.")
     states={}
     for name in sorted(suites):
@@ -70,7 +70,7 @@ def markdown(report:dict[str,Any])->str:
     selected=set(report["selectedSuites"])
     for name,item in report["suiteResults"].items(): lines.append(f"| {name} | {'yes' if name in selected else 'no'} | {item['status']} | {item['detail']} |")
     lines.extend(["","The resolver ran in shadow mode. All configured suites were still executed; unselected suites are retained as full-run observations.","","A missing report is Not evaluated, never Passed."])
-    return "\\n".join(lines)+"\\n"
+    return "\n".join(lines)+"\n"
 
 def main()->int:
     parser=argparse.ArgumentParser(description=__doc__)
@@ -84,7 +84,7 @@ def main()->int:
     try:
         report=aggregate(read_json(plan_path),read_json(manifest_path),args.input_root,jobs)
         args.output.parent.mkdir(parents=True,exist_ok=True)
-        args.output.write_text(json.dumps(report,indent=2,sort_keys=True)+"\\n",encoding="utf-8")
+        args.output.write_text(json.dumps(report,indent=2,sort_keys=True)+"\n",encoding="utf-8")
         rendered=markdown(report)
         if args.summary_file:
             args.summary_file.parent.mkdir(parents=True,exist_ok=True)
