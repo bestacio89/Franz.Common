@@ -20,8 +20,8 @@ public sealed class RabbitMqContainerFixture : IAsyncLifetime
           .WithPassword(_password)
           .WithCleanUp(true)
           .WithWaitStrategy(Wait.ForUnixContainer()
-              .UntilInternalTcpPortIsAvailable(5672))
-                    .Build();
+              .UntilCommandIsCompleted("rabbitmq-diagnostics -q check_running"))
+          .Build();
 
   public string ConnectionString => Container.GetConnectionString();
 

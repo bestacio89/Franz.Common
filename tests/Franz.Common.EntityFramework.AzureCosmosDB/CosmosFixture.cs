@@ -21,8 +21,8 @@ public sealed class CosmosFixture : IAsyncLifetime
       new CosmosDbBuilder("mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:9a4f69121f20c1d6502db84625c71ebb441ab61b01880a7b2d3d8031c6dac429")
           .WithPortBinding(8081, true)
           .WithWaitStrategy(Wait.ForUnixContainer()
-              .UntilInternalTcpPortIsAvailable(8081))
-                    .Build();
+              .UntilMessageIsLogged("System is now fully ready to accept requests"))
+          .Build();
 
   public async Task InitializeAsync()
   {
