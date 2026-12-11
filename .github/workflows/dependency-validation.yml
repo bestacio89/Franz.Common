@@ -37,6 +37,9 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - name: Test project graph tooling
+        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+
       - name: Restore with NuGet security auditing
         id: restore
         shell: bash
@@ -49,6 +52,9 @@ jobs:
           else
             echo "vulnerabilities_found=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Validate evaluated MSBuild dependency graph
+        run: python3 scripts/project_graph.py --configuration "${{ env.BUILD_CONFIGURATION }}"
 
       - name: Build solution
         run: dotnet build Franz.Common.slnx --configuration Release --no-restore --maxcpucount:1 -p:BuildInParallel=false -p:GeneratePackageOnBuild=false
@@ -141,6 +147,7 @@ jobs:
             restore-audit.log
             **/TestResults/*.trx
             **/CompatibilitySuppressions.xml
+            artifacts/impact-graph/**
           if-no-files-found: warn
 
 
