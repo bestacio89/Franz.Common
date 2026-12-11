@@ -165,8 +165,8 @@ class ProjectGraphTests(unittest.TestCase):
             }),
             encoding="utf-8",
         )
-        self.addCleanup(lambda: assets_path.unlink(missing_ok=True))
         self.addCleanup(lambda: assets_directory.rmdir() if assets_directory.exists() else None)
+        self.addCleanup(lambda: assets_path.unlink(missing_ok=True))
 
         consumer = self.evaluation(
             project,
