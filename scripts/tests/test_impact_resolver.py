@@ -230,9 +230,9 @@ class ImpactResolverTests(unittest.TestCase):
                 **self.graph["fileOwners"],
                 "sources/Franz.Common.Http.Client/HttpService.cs": [source_projects["client"]],
                 "sources/Franz.Common.Http.Headers/ComplexModelBinder.cs": [source_projects["headers"]],
-                "sources/Franz.Common.Http.MultiTenancy/TenantResolver.cs": [source_projects["multitenancy"]],
-                "sources/Franz.Common.Http.Messaging/MessagingTransactionFilter.cs": [source_projects["messaging"]],
-                "sources/Franz.Common.Http.EntityFramework/TransactionFilter.cs": [source_projects["entity_framework"]],
+                "sources/Franz.Common.Http.MultiTenancy/Resolvers/HostTenantResolver.cs": [source_projects["multitenancy"]],
+                "sources/Franz.Common.Http.Messaging/Transactions/MessagingTransactionFilter.cs": [source_projects["messaging"]],
+                "sources/Franz.Common.Http.EntityFramework/Transactions/TransactionFilter.cs": [source_projects["entity_framework"]],
                 "sources/Franz.Common.Http.Identity/IdentityContextAccessor.cs": [source_projects["identity"]],
             },
         }
@@ -283,7 +283,7 @@ class ImpactResolverTests(unittest.TestCase):
             ),
             (
                 "multitenancy",
-                "sources/Franz.Common.Http.MultiTenancy/TenantResolver.cs",
+                "sources/Franz.Common.Http.MultiTenancy/Resolvers/HostTenantResolver.cs",
                 ["core", "http", "integration"],
                 [
                     test_projects["http_component"],
@@ -293,7 +293,7 @@ class ImpactResolverTests(unittest.TestCase):
             ),
             (
                 "messaging",
-                "sources/Franz.Common.Http.Messaging/MessagingTransactionFilter.cs",
+                "sources/Franz.Common.Http.Messaging/Transactions/MessagingTransactionFilter.cs",
                 ["http", "integration", "messaging"],
                 [
                     test_projects["http_component"],
@@ -303,7 +303,7 @@ class ImpactResolverTests(unittest.TestCase):
             ),
             (
                 "entity_framework",
-                "sources/Franz.Common.Http.EntityFramework/TransactionFilter.cs",
+                "sources/Franz.Common.Http.EntityFramework/Transactions/TransactionFilter.cs",
                 ["http", "integration"],
                 [test_projects["http_component"], test_projects["integration"]],
             ),
