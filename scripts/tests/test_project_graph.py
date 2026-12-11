@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -11,7 +12,9 @@ import project_graph
 
 class ProjectGraphTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.root = Path("/workspace").resolve()
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary_directory.cleanup)
+        self.root = Path(self.temporary_directory.name).resolve()
         self.consumer = self.root / "tests" / "Consumer" / "Consumer.csproj"
         self.generator = self.root / "sources" / "Generator" / "Generator.csproj"
         self.library = self.root / "sources" / "Library" / "Library.csproj"
