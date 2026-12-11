@@ -280,7 +280,7 @@ def build_graph(evaluations: list[dict[str, Any]], root: Path = ROOT) -> dict[st
                     imported_files.setdefault(repo_path(path, root), set()).add(project_id)
 
     graph = {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "projects": [nodes[key] for key in sorted(nodes)],
         "edges": [
             {

@@ -144,6 +144,8 @@ def resolve_impact(
     package_dependencies = graph.get("packageDependencies")
     suites = manifest.get("suites")
 
+    if graph.get("schemaVersion") != 2:
+        raise ValueError("Unsupported project graph schema; regenerate the evaluated graph.")
     if not all(isinstance(value, list) for value in (projects, edges, package_dependencies)):
         raise ValueError("The project graph is missing required project, edge, or package data.")
     if not all(isinstance(value, dict) for value in (file_owners, imported_files, suites)):
@@ -155,7 +157,7 @@ def resolve_impact(
 
     fallback_reasons: list[str] = []
     seeds: set[str] = set()
-    normalized_files = sorted({path.replace("\\", "/").lstrip("./") for path in files})
+    normalized_files = sorted({path.replace("\\", "/").removeprefix("./") for path in files})
 
     if not normalized_files:
         fallback_reasons.append("The PR diff contains no changed files.")
