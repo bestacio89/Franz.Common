@@ -56,6 +56,13 @@ jobs:
       - name: Validate evaluated MSBuild dependency graph
         run: python3 scripts/project_graph.py --configuration "${{ env.BUILD_CONFIGURATION }}"
 
+      - name: Resolve CI impact in shadow mode
+        run: >-
+          python3 scripts/impact_resolver.py
+          --base-ref "${{ github.event.pull_request.base.sha }}"
+          --head-ref "${{ github.sha }}"
+          --output artifacts/impact-graph/impact-plan.json
+
       - name: Build solution
         run: dotnet build Franz.Common.slnx --configuration Release --no-restore --maxcpucount:1 -p:BuildInParallel=false -p:GeneratePackageOnBuild=false
 
