@@ -289,6 +289,15 @@ def resolve_impact(
     }
 
 
+
+def display_path(path: Path) -> str:
+    """Format an artifact path without assuming it is already absolute or repository-local."""
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(ROOT).as_posix()
+    except ValueError:
+        return str(resolved)
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Resolve PR changes against the evaluated MSBuild dependency graph."
@@ -323,7 +332,7 @@ def main() -> int:
     )
     for reason in plan["fallbackReasons"]:
         print(f"::warning::{reason}")
-    print(f"Impact plan artifact: {args.output.relative_to(ROOT)}")
+    print(f"Impact plan artifact: {display_path(args.output)}")
     return 0
 
 

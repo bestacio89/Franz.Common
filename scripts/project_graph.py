@@ -421,6 +421,15 @@ def create_graph(configuration: str, max_workers: int = 4) -> dict[str, Any]:
     return build_graph(evaluations)
 
 
+
+def display_path(path: Path) -> str:
+    """Format an artifact path without assuming it is already absolute or repository-local."""
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(ROOT).as_posix()
+    except ValueError:
+        return str(resolved)
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Evaluate MSBuild projects and validate their dependency graph."
@@ -454,7 +463,7 @@ def main() -> int:
         f"{len(graph['fileOwners'])} source/additional files, "
         f"{len(graph['importedFiles'])} imported build files."
     )
-    print(f"Graph artifact: {args.output.relative_to(ROOT)}")
+    print(f"Graph artifact: {display_path(args.output)}")
     return 0
 
 
