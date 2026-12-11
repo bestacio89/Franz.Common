@@ -152,6 +152,13 @@ jobs:
       - name: Test framework architecture policies
         run: dotnet test tests/Franz.Common.Architecture.Tests/Franz.Common.Architecture.Tests.csproj --configuration Release --no-build --no-restore --logger "trx;LogFileName=architecture-tests.trx"
 
+      - name: Record quality-suite validation result
+        if: success()
+        shell: bash
+        run: |
+          mkdir -p artifacts/impact-graph
+          printf '{"status":"Passed","checks":["framework-and-messaging-native-aot","architecture-tests"]}\n' > artifacts/impact-graph/quality-validation.json
+
       - name: Enforce vulnerability gate
         if: always() && steps.restore.outputs.vulnerabilities_found == 'true'
         shell: bash
@@ -319,3 +326,63 @@ jobs:
             **/TestResults/*.trx
             container-diagnostics/**
           if-no-files-found: warn
+  impact-report:
+    name: Impact plan and full-run comparison
+    if: always()
+    needs: [quality-gates, native-aot, database-tests, messaging-tests, core-tests, integration-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      QUALITY_JOB_RESULT: ${{ needs.quality-gates.result }}
+      NATIVE_AOT_JOB_RESULT: ${{ needs.native-aot.result }}
+      DATABASE_JOB_RESULT: ${{ needs.database-tests.result }}
+      MESSAGING_JOB_RESULT: ${{ needs.messaging-tests.result }}
+      CORE_JOB_RESULT: ${{ needs.core-tests.result }}
+      INTEGRATION_JOB_RESULT: ${{ needs.integration-tests.result }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Download quality evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: quality-gate-reports
+          path: artifacts/impact-input/quality
+      - name: Download database evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: database-test-reports
+          path: artifacts/impact-input/database
+      - name: Download messaging evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: messaging-test-reports
+          path: artifacts/impact-input/messaging
+      - name: Download core evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: core-test-reports
+          path: artifacts/impact-input/core
+      - name: Download integration evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: integration-test-reports
+          path: artifacts/impact-input/integration
+      - name: Aggregate impact and observed full-run results
+        shell: bash
+        run: |
+          python3 scripts/impact_report.py \
+            --input-root artifacts/impact-input \
+            --output artifacts/impact-graph/impact-report.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
+      - name: Upload impact comparison report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: impact-comparison-report
+          path: artifacts/impact-graph/impact-report.json
+          if-no-files-found: error
