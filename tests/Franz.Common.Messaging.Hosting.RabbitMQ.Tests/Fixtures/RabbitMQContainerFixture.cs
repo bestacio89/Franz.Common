@@ -1,5 +1,4 @@
-﻿#nullable enable
-using DotNet.Testcontainers.Builders;
+#nullable enable
 using Testcontainers.RabbitMq;
 using Xunit;
 
@@ -19,8 +18,6 @@ public sealed class RabbitMqContainerFixture : IAsyncLifetime
           .WithUsername(_user)
           .WithPassword(_password)
           .WithCleanUp(true)
-          .WithWaitStrategy(Wait.ForUnixContainer()
-              .UntilCommandIsCompleted("rabbitmq-diagnostics -q check_running"))
           .Build();
 
   public string ConnectionString => Container.GetConnectionString();
