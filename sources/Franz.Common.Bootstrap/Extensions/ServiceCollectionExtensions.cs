@@ -10,7 +10,7 @@ public static class ServiceCollectionExtensions
 {
 #pragma warning disable CS8632
   /// <summary>
-  /// Registers the common architecture services, including mediator, pipelines, dependencies, and AutoMapper.
+  /// Registers the common architecture services, including mediator, pipelines, and dependency registration.
   /// </summary>
   /// <param name="services">The IServiceCollection instance.</param>
   /// <param name="configuration">The configuration object.</param>
