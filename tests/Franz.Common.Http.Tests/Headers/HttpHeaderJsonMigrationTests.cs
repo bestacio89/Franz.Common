@@ -2,6 +2,7 @@ using System.Reflection;
 using FluentAssertions;
 using Franz.Common.Http.Headers;
 using Franz.Common.Serialization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ActionConstraints;
