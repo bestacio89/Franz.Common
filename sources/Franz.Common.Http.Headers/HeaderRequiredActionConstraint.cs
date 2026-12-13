@@ -28,6 +28,11 @@ public class HeaderRequiredActionConstraint : IActionConstraint
             return false;
         }
 
+        if (UsesMetadataFreeConversion(HeaderType))
+        {
+            return CheckHeaderValue(value);
+        }
+
         var serializer = httpContext.RequestServices.GetRequiredService<IJsonSerializer>();
         return CheckHeaderValue(value, serializer);
     }
@@ -124,7 +129,7 @@ public class HeaderRequiredActionConstraint : IActionConstraint
 
         if (HeaderType == typeof(DateTimeOffset))
         {
-            return DateTimeOffset.TryParse(stringValue, culture, DateTimeStyles.RoundtripKind, out _);
+            return DateTimeOffset.TryParse(stringValue, culture, DateTimeStyles.None, out _);
         }
 
         if (HeaderType == typeof(TimeSpan))
@@ -134,6 +139,15 @@ public class HeaderRequiredActionConstraint : IActionConstraint
 
         return false;
     }
+
+    private static bool UsesMetadataFreeConversion(Type? headerType)
+        => headerType == typeof(string)
+            || headerType == typeof(Guid)
+            || headerType?.IsPrimitive == true
+            || headerType == typeof(decimal)
+            || headerType == typeof(DateTime)
+            || headerType == typeof(DateTimeOffset)
+            || headerType == typeof(TimeSpan);
 
     private bool CheckHeaderValue(StringValues value, IJsonSerializer serializer)
     {
