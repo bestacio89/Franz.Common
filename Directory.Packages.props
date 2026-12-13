@@ -50,7 +50,7 @@
     <PackageVersion Include="MongoDB.Driver" Version="3.12.0" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <PackageVersion Include="Oracle.EntityFrameworkCore" Version="10.23.26200" />
-    <PackageVersion Include="Microsoft.Azure.Cosmos" Version="3.63.1" />
+    <PackageVersion Include="Microsoft.Azure.Cosmos" Version="3.64.0" />
     <PackageVersion Include="EPPlus" Version="8.7.2" />
     <PackageVersion Include="StackExchange.Redis" Version="3.0.17" />
   </ItemGroup>
