@@ -65,7 +65,6 @@ jobs:
           # to the evaluated graph, so restore them explicitly before graph extraction.
           for project in \
             benchmarks/Franz.Common.EntityFramework.Auditing.Benchmarks/Franz.Common.EntityFramework.Auditing.Benchmarks.csproj \
-            sources/Franz.Common.AutoMapper/Franz.Common.AutoMapper.csproj \
             sources/Franz.Common.CosmosDB/Franz.Common.CosmosDB.csproj \
             tests/Franz.Common.AotSmokeTest/Franz.Common.AotSmokeTest.csproj
           do
