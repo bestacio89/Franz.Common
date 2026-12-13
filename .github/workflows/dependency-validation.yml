@@ -92,15 +92,11 @@ jobs:
           fi
 
       - name: Upload immutable impact plan
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: impact-plan
-          path: |
-            artifacts/impact-graph/project-graph.json
-            artifacts/impact-graph/impact-plan.json
-            planner-restore.log
-          if-no-files-found: warn
+          path: artifacts/impact-graph/*.json
+          if-no-files-found: error
 
   quality-gates:
     name: Build, package, security, and architecture

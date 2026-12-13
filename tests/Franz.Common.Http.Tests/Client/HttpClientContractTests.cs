@@ -16,12 +16,12 @@ public sealed class HttpClientContractTests
     [Fact]
     public async Task ExceptionDelegatingHandler_MapsStructuredErrorResponse()
     {
-        using var handler = new ExceptionDelegatingHandler
+        using var handler = new ExceptionDelegatingHandler(new SystemTextJsonSerializer([]))
         {
             InnerHandler = new StubHttpMessageHandler(
                 (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
                 {
-                    Content = new StringContent("{\"message\":\"The request is invalid.\"}")
+                    Content = new StringContent("{\\"message\\":\\"The request is invalid.\\"}")
                 }))
         };
         using var client = new HttpClient(handler);
@@ -38,7 +38,7 @@ public sealed class HttpClientContractTests
     [Fact]
     public async Task ExceptionDelegatingHandler_UsesReasonPhraseForNonJsonErrorResponse()
     {
-        using var handler = new ExceptionDelegatingHandler
+        using var handler = new ExceptionDelegatingHandler(new SystemTextJsonSerializer([]))
         {
             InnerHandler = new StubHttpMessageHandler(
                 (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway)
@@ -59,9 +59,31 @@ public sealed class HttpClientContractTests
     }
 
     [Fact]
+    public async Task ExceptionDelegatingHandler_UsesReasonPhraseWhenErrorMessageIsNull()
+    {
+        using var handler = new ExceptionDelegatingHandler(new SystemTextJsonSerializer([]))
+        {
+            InnerHandler = new StubHttpMessageHandler(
+                (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    ReasonPhrase = "Bad request",
+                    Content = new StringContent("{\\"message\\":null}")
+                }))
+        };
+        using var client = new HttpClient(handler);
+
+        var act = () => client.GetAsync("https://service.example.test/resource");
+
+        var exception = await act.Should()
+            .ThrowAsync<HttpClientException>();
+
+        exception.Which.Message.Should().Be("Bad request");
+    }
+
+    [Fact]
     public async Task ExceptionDelegatingHandler_PassesSuccessfulResponsesThrough()
     {
-        using var handler = new ExceptionDelegatingHandler
+        using var handler = new ExceptionDelegatingHandler(new SystemTextJsonSerializer([]))
         {
             InnerHandler = new StubHttpMessageHandler(
                 (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted)))

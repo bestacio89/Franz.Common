@@ -114,6 +114,11 @@ class WorkflowTopologyTests(unittest.TestCase):
             self.assertIn(dependency, report)
         self.assertIn("if: always()", report)
         self.assertIn("--plan artifacts/impact-input/impact-plan/impact-plan.json", report)
+        planner = self.job("impact-plan")
+        self.assertIn("path: artifacts/impact-graph/*.json", planner)
+        self.assertIn("if-no-files-found: error", planner)
+        self.assertNotIn("planner-restore.log", planner)
+        self.assertIn("path: artifacts/impact-input/impact-plan", report)
         self.assertIn("Record planner failure as missing validation evidence", report)
 
     def test_non_pull_request_triggers_force_full_validation(self) -> None:
