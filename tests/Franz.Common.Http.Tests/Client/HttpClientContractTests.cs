@@ -21,7 +21,7 @@ public sealed class HttpClientContractTests
             InnerHandler = new StubHttpMessageHandler(
                 (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
                 {
-                    Content = new StringContent("{\\"message\\":\\"The request is invalid.\\"}")
+                    Content = new StringContent("""{"message":"The request is invalid."}""")
                 }))
         };
         using var client = new HttpClient(handler);
@@ -67,7 +67,7 @@ public sealed class HttpClientContractTests
                 (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
                 {
                     ReasonPhrase = "Bad request",
-                    Content = new StringContent("{\\"message\\":null}")
+                    Content = new StringContent("""{"message":null}""")
                 }))
         };
         using var client = new HttpClient(handler);
