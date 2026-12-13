@@ -1,10 +1,19 @@
+using System.Text.Json;
 using Franz.Common.Errors;
-using Newtonsoft.Json;
+using Franz.Common.Serialization;
 
 namespace Franz.Common.Http.Client.Delegating;
 
 public class ExceptionDelegatingHandler : DelegatingHandler
 {
+  private readonly IJsonSerializer jsonSerializer;
+
+  public ExceptionDelegatingHandler(IJsonSerializer jsonSerializer)
+  {
+    ArgumentNullException.ThrowIfNull(jsonSerializer);
+    this.jsonSerializer = jsonSerializer;
+  }
+
   protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
   {
     var result = await base.SendAsync(request, cancellationToken);
@@ -28,11 +37,10 @@ public class ExceptionDelegatingHandler : DelegatingHandler
 #pragma warning restore CS8632 // The annotation for nullable reference types should only be used in code within a '#nullable' annotations context.
     try
     {
-      var error = JsonConvert.DeserializeObject<ErrorResponse>(json);
-
+      var error = jsonSerializer.Deserialize<ErrorResponse>(json);
       result = error?.Message ?? httpResponseMessage.ReasonPhrase;
     }
-    catch
+    catch (JsonException)
     {
       result = httpResponseMessage.ReasonPhrase;
     }
