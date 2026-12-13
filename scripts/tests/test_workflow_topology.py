@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / ".github" / "workflows" / "dependency-validation.yml"
+
+
+class WorkflowTopologyTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.content = WORKFLOW.read_text(encoding="utf-8")
+
+    def job(self, name: str) -> str:
+        match = re.search(
+            rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  [a-z0-9-]+:\n|\Z)",
+            self.content,
+        )
+        self.assertIsNotNone(match, f"Workflow job '{name}' is missing.")
+        return match.group(1)
+
+    def test_impact_planner_is_the_first_job_and_does_not_execute_tests(self) -> None:
+        jobs = re.findall(r"(?m)^  ([a-z0-9-]+):$", self.content)
+        self.assertTrue(jobs)
+        self.assertEqual("impact-plan", jobs[0])
+
+        planner = self.job("impact-plan")
+        self.assertIn("project_graph.py", planner)
+        self.assertIn("impact_resolver.py", planner)
+        self.assertIn("name: impact-plan", planner)
+        self.assertNotIn("dotnet test", planner)
+        self.assertNotIn("run-test-suite.py database", planner)
+        self.assertNotIn("run-test-suite.py messaging", planner)
+        self.assertNotIn("run-test-suite.py core", planner)
+        self.assertNotIn("run-test-suite.py integration", planner)
+        self.assertNotIn("run-test-suite.py http", planner)
+
+    def test_global_quality_gates_require_a_successful_plan(self) -> None:
+        quality = self.job("quality-gates")
+        self.assertRegex(quality, r"(?m)^    needs: impact-plan$")
+        self.assertIn("dotnet build Franz.Common.slnx", quality)
+        self.assertIn("dotnet pack Franz.Common.slnx", quality)
+        self.assertIn("Enforce vulnerability gate", quality)
+        self.assertIn("architecture-tests.trx", quality)
+
+    def test_every_suite_job_requires_the_planner_and_uses_its_outputs(self) -> None:
+        for job_name, suite_name in (
+            ("database-tests", "database"),
+            ("messaging-tests", "messaging"),
+            ("core-tests", "core"),
+            ("integration-tests", "integration"),
+            ("http-tests", "http"),
+        ):
+            with self.subTest(job=job_name):
+                job = self.job(job_name)
+                self.assertIn("needs: [impact-plan, quality-gates]", job)
+                self.assertIn("needs.impact-plan.result == 'success'", job)
+                self.assertIn(
+                    f"needs.impact-plan.outputs.run_{suite_name} == 'true'",
+                    job,
+                )
+
+    def test_native_aot_matrix_is_planner_gated_by_quality_suite_selection(self) -> None:
+        native = self.job("native-aot")
+        self.assertRegex(native, r"(?m)^    needs: impact-plan$")
+        self.assertIn("needs.impact-plan.result == 'success'", native)
+        self.assertIn("needs.impact-plan.outputs.run_quality == 'true'", native)
+        self.assertIn("Franz.Common.AotSmokeTest.csproj", native)
+
+    def test_evidence_aggregator_waits_for_all_execution_jobs(self) -> None:
+        report = self.job("impact-report")
+        for dependency in (
+            "impact-plan",
+            "quality-gates",
+            "native-aot",
+            "database-tests",
+            "messaging-tests",
+            "core-tests",
+            "integration-tests",
+            "http-tests",
+        ):
+            self.assertIn(dependency, report)
+        self.assertIn("if: always()", report)
+        self.assertIn("--plan artifacts/impact-input/impact-plan/impact-plan.json", report)
+        self.assertIn("Record planner failure as missing validation evidence", report)
+
+    def test_non_pull_request_triggers_force_full_validation(self) -> None:
+        self.assertIn("if [[ \"$GITHUB_EVENT_NAME\" == \"pull_request\" ]]; then", self.content)
+        self.assertIn("--full-validation", self.content)
+
+
+if __name__ == "__main__":
+    unittest.main()
