@@ -168,13 +168,16 @@ def aggregate(
         raise ValueError("Impact plan selects a suite absent from the manifest.")
 
     selected_set = set(selected)
+    evidence_root = root / "evidence"
+    if not evidence_root.is_dir():
+        evidence_root = root
     states: dict[str, dict[str, str]] = {}
     for name in sorted(suites):
         if name == "quality":
-            state, detail = quality_state(root, jobs.get("quality"), jobs.get("native-aot"))
+            state, detail = quality_state(evidence_root, jobs.get("quality"), jobs.get("native-aot"))
         else:
             state, detail = suite_state(
-                name, root, jobs.get(name), name in selected_set, execution_mode
+                name, evidence_root, jobs.get(name), name in selected_set, execution_mode
             )
         if state not in STATES:
             raise ValueError(f"Invalid state for {name}: {state}")
