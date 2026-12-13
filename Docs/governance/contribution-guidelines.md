@@ -63,7 +63,15 @@ Every PR must include:
 
 ---
 
-## 7. Versioning
+## 7. CI Validation
+
+The dependency-validation workflow is impact-driven. The impact planner is the mandatory first job and the sole prerequisite for selected suite and Native AOT execution. Global build, package, security and architecture gates fan out in parallel after planning; they remain mandatory but do not serialize the selected test suites. Contributors should review the execution diagram, selected suites and fallback reasons in the workflow summary. The orchestration rationale and fail-closed rules are documented in [Impact-Driven CI Validation](impact-driven-ci.md).
+
+Every change to CI graph extraction, impact resolution, suite ownership, workflow dependencies or evidence aggregation must include corresponding regression tests and an updated governance document when the execution contract changes.
+
+---
+
+## 8. Versioning
 
 Follow the defined versioning policy:
 
@@ -73,7 +81,7 @@ Follow the defined versioning policy:
 
 ---
 
-## 8. Approval
+## 9. Approval
 
 - At least 1 senior reviewer  
 - Reviewers validate:
@@ -84,6 +92,6 @@ Follow the defined versioning policy:
 
 ---
 
-## 9. Summary
+## 10. Summary
 
 Contributions must strengthen the long-term maintainability and reliability of the Franz.Common ecosystem, not just deliver isolated features.

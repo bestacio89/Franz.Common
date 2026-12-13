@@ -176,16 +176,37 @@ The runner builds projects serially to avoid overlapping MSBuild writes in the s
 
 ### Pull-request CI
 
-The GitHub workflow deliberately separates validation into independent jobs:
+The dependency-validation workflow is impact-driven. Its first job evaluates the MSBuild dependency graph and publishes a plan before any package test or Native AOT execution can start.
 
-- Build, package, package-consumer checks, vulnerability audit and architecture tests.
-- Package-specific Native AOT publish-and-execute smoke tests.
-- Core framework tests.
-- Messaging transports and Saga tests.
-- Database provider tests.
-- Cross-cutting integration tests.
+```mermaid
+flowchart TD
+    TRIGGER["Pull request / mainline push / manual run"] --> PLAN["Impact planner"]
+    PLAN --> GLOBAL["Mandatory global quality gates"]
+    PLAN --> DB["Selected database suite"]
+    PLAN --> MSG["Selected messaging suite"]
+    PLAN --> CORE["Selected core suite"]
+    PLAN --> INT["Selected integration suite"]
+    PLAN --> HTTP["Selected HTTP suite"]
+    PLAN --> AOT["Selected Native AOT matrix"]
+    GLOBAL --> REPORT["Evidence aggregator"]
+    DB --> REPORT
+    MSG --> REPORT
+    CORE --> REPORT
+    INT --> REPORT
+    HTTP --> REPORT
+    AOT --> REPORT
+    PLAN -.-> REPORT
+```
 
-This is a suite-based pipeline, not one monolithic test command with a short global timeout. Each suite has its own timeout, logs and test-result artifacts. The test-suite manifest is checked for exact ownership so that adding a test project without assigning it to CI fails validation.
+This topology makes the architectural responsibilities explicit:
+
+- The planner is the sole execution gate. It determines the affected test suites from evaluated project, analyzer and package dependencies.
+- Global build, pack, package-consumer, security and architecture gates remain mandatory, but execute in parallel with the selected suites after planning.
+- Each selected suite has its own timeout, logs and test-result artifacts. Unselected suites are reported as intentionally skipped.
+- The evidence aggregator verifies that actual execution matches the plan. Missing evidence is never treated as success.
+- Mainline pushes and manual runs retain full validation; unsafe or unknown impact falls back to full suite coverage.
+
+The test-suite manifest is checked for exact ownership so that adding a test project without assigning it to CI fails validation. See [Impact-Driven CI Validation](Docs/governance/impact-driven-ci.md) for the execution contract, diagram rationale and change-review requirements.
 
 ### Caching workload validation
 

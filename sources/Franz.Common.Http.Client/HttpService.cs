@@ -1,7 +1,7 @@
 using Franz.Common.Http.Client.Content;
 using Franz.Common.Http.Client.Files;
 using Franz.Common.IO;
-using Newtonsoft.Json;
+using Franz.Common.Serialization;
 using System.Collections;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
@@ -13,16 +13,19 @@ namespace Franz.Common.Http.Client;
 public abstract class HttpService : IDisposable
 {
   private readonly HttpClient httpClient;
-  private readonly IEnumerable<JsonConverter> jsonConverters;
+  private readonly IJsonSerializer jsonSerializer;
   private bool disposedValue;
 
-  protected HttpService(IHttpClientFactory httpClientFactory, IEnumerable<JsonConverter> jsonConverters)
+  protected HttpService(IHttpClientFactory httpClientFactory, IJsonSerializer jsonSerializer)
   {
+    ArgumentNullException.ThrowIfNull(httpClientFactory);
+    ArgumentNullException.ThrowIfNull(jsonSerializer);
+
     var assembly = GetType().Assembly;
     var namespaceName = string.Join(".", assembly.GetName().Name!.Split(".").Reverse().Skip(1).Reverse());
 
     httpClient = httpClientFactory.CreateClient(namespaceName);
-    this.jsonConverters = jsonConverters ?? new List<JsonConverter>();
+    this.jsonSerializer = jsonSerializer;
   }
 
 #pragma warning disable CS8632 // The annotation for nullable reference types should only be used in code within a '#nullable' annotations context.
@@ -339,7 +342,12 @@ public abstract class HttpService : IDisposable
   private string Serialize(object? content)
 #pragma warning restore CS8632 // The annotation for nullable reference types should only be used in code within a '#nullable' annotations context.
   {
-    var result = content != null ? content is string stringContent ? stringContent : JsonConvert.SerializeObject(content, jsonConverters.ToArray()) : string.Empty;
+    var result = content switch
+    {
+      null => string.Empty,
+      string stringContent => stringContent,
+      _ => jsonSerializer.Serialize(content) ?? string.Empty
+    };
 
     return result;
   }
@@ -354,7 +362,9 @@ public abstract class HttpService : IDisposable
     responseContent = response.Content.ReadAsStringAsync().Result;
 
 #pragma warning disable CS8600 // Converting null literal or possible null value to non-nullable type.
-    result = typeof(TOut) != typeof(string) ? JsonConvert.DeserializeObject<TOut>(responseContent, jsonConverters.ToArray()) : (TOut)(object)responseContent;
+    result = typeof(TOut) != typeof(string)
+      ? jsonSerializer.Deserialize<TOut>(responseContent)!
+      : (TOut)(object)responseContent;
 #pragma warning restore CS8600 // Converting null literal or possible null value to non-nullable type.
 
     return result;

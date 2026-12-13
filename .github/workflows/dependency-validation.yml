@@ -23,15 +23,84 @@ env:
   BUILD_CONFIGURATION: Release
 
 jobs:
-  quality-gates:
-    name: Build, package, AOT, and architecture
+  impact-plan:
+    name: Resolve impact and publish execution plan
     outputs:
-      impact_execution_mode: ${{ steps.impact_plan.outputs.execution_mode }}
-      run_database: ${{ steps.impact_plan.outputs.run_database }}
-      run_messaging: ${{ steps.impact_plan.outputs.run_messaging }}
-      run_core: ${{ steps.impact_plan.outputs.run_core }}
-      run_integration: ${{ steps.impact_plan.outputs.run_integration }}
-      run_http: ${{ steps.impact_plan.outputs.run_http }}
+      execution_mode: ${{ steps.resolve.outputs.execution_mode }}
+      run_database: ${{ steps.resolve.outputs.run_database }}
+      run_messaging: ${{ steps.resolve.outputs.run_messaging }}
+      run_core: ${{ steps.resolve.outputs.run_core }}
+      run_integration: ${{ steps.resolve.outputs.run_integration }}
+      run_http: ${{ steps.resolve.outputs.run_http }}
+      run_quality: ${{ steps.resolve.outputs.run_quality }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Validate test-suite ownership
+        run: python3 scripts/run-test-suite.py
+
+      - name: Test impact-planning tooling
+        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+
+      - name: Restore projects for evaluated dependency graph
+        shell: bash
+        run: |
+          set -o pipefail
+          dotnet restore Franz.Common.slnx --force-evaluate -p:NuGetAudit=true -p:NuGetAuditLevel=low 2>&1 | tee planner-restore.log
+
+          # Include repository projects outside the solution in the graph and package inventory.
+          for project in \
+            benchmarks/Franz.Common.EntityFramework.Auditing.Benchmarks/Franz.Common.EntityFramework.Auditing.Benchmarks.csproj \
+            sources/Franz.Common.CosmosDB/Franz.Common.CosmosDB.csproj \
+            tests/Franz.Common.AotSmokeTest/Franz.Common.AotSmokeTest.csproj
+          do
+            dotnet restore "$project" --force-evaluate -p:NuGetAudit=true -p:NuGetAuditLevel=low 2>&1 | tee -a planner-restore.log
+          done
+
+
+
+      - name: Validate evaluated MSBuild dependency graph
+        run: python3 scripts/project_graph.py --configuration "${{ env.BUILD_CONFIGURATION }}"
+
+      - name: Resolve impact and publish execution plan
+        id: resolve
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            python3 scripts/impact_resolver.py \
+              --base-ref "$PR_BASE_SHA" \
+              --head-ref "$GITHUB_SHA" \
+              --github-output "$GITHUB_OUTPUT" \
+              --output artifacts/impact-graph/impact-plan.json
+          else
+            python3 scripts/impact_resolver.py \
+              --full-validation \
+              --github-output "$GITHUB_OUTPUT" \
+              --output artifacts/impact-graph/impact-plan.json
+          fi
+
+      - name: Upload immutable impact plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: impact-plan
+          path: artifacts/impact-graph/*.json
+          if-no-files-found: error
+
+  quality-gates:
+    name: Build, package, security, and architecture
+    needs: impact-plan
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -51,8 +120,7 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Test project graph tooling
-        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+
 
       - name: Restore with NuGet security auditing
         id: restore
@@ -78,27 +146,7 @@ jobs:
             echo "vulnerabilities_found=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Validate evaluated MSBuild dependency graph
-        run: python3 scripts/project_graph.py --configuration "${{ env.BUILD_CONFIGURATION }}"
 
-      - name: Resolve CI impact and publish execution plan
-        id: impact_plan
-        shell: bash
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            python3 scripts/impact_resolver.py \
-              --base-ref "$PR_BASE_SHA" \
-              --head-ref "$GITHUB_SHA" \
-              --github-output "$GITHUB_OUTPUT" \
-              --output artifacts/impact-graph/impact-plan.json
-          else
-            python3 scripts/impact_resolver.py \
-              --full-validation \
-              --github-output "$GITHUB_OUTPUT" \
-              --output artifacts/impact-graph/impact-plan.json
-          fi
 
       - name: Build solution
         run: dotnet build Franz.Common.slnx --configuration Release --no-restore --maxcpucount:1 -p:BuildInParallel=false -p:GeneratePackageOnBuild=false
@@ -167,10 +215,7 @@ jobs:
       - name: Validate gRPC package consumer
         run: bash scripts/validate-grpc-package-consumer.sh
 
-      - name: Publish and execute Native AOT framework and messaging smoke test
-        run: |
-          dotnet publish tests/Franz.Common.AotSmokeTest/Franz.Common.AotSmokeTest.csproj --configuration Release --runtime linux-x64 --self-contained true -p:PublishAot=true -p:PublishTrimmed=true -p:TrimMode=full -p:ILLinkTreatWarningsAsErrors=true
-          ./tests/Franz.Common.AotSmokeTest/bin/Release/net10.0/linux-x64/publish/Franz.Common.AotSmokeTest
+
 
       - name: Test framework architecture policies
         run: dotnet test tests/Franz.Common.Architecture.Tests/Franz.Common.Architecture.Tests.csproj --configuration Release --no-build --no-restore --logger "trx;LogFileName=architecture-tests.trx"
@@ -180,7 +225,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p artifacts/impact-graph
-          printf '{"status":"Passed","checks":["framework-and-messaging-native-aot","architecture-tests"]}\n' > artifacts/impact-graph/quality-validation.json
+          printf '{"status":"Passed","checks":["architecture-tests"]}\n' > artifacts/impact-graph/quality-validation.json
 
       - name: Enforce vulnerability gate
         if: always() && steps.restore.outputs.vulnerabilities_found == 'true'
@@ -204,12 +249,21 @@ jobs:
 
   native-aot:
     name: Native AOT - ${{ matrix.package }}
+    needs: impact-plan
+    if: >-
+      always() &&
+      needs.impact-plan.result == 'success' &&
+      (needs.impact-plan.outputs.execution_mode != 'selective' ||
+       needs.impact-plan.outputs.run_quality == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
+          - package: Framework and Messaging
+            project: tests/Franz.Common.AotSmokeTest/Franz.Common.AotSmokeTest.csproj
+            executable: tests/Franz.Common.AotSmokeTest/bin/Release/net10.0/linux-x64/publish/Franz.Common.AotSmokeTest
           - package: Business
             project: tests/Franz.Common.Business.AotSmokeTest/Franz.Common.Business.AotSmokeTest.csproj
             executable: tests/Franz.Common.Business.AotSmokeTest/bin/Release/net10.0/linux-x64/publish/Franz.Common.Business.AotSmokeTest
@@ -236,11 +290,12 @@ jobs:
 
   database-tests:
     name: Database providers
-    needs: quality-gates
+    needs: impact-plan
     if: >-
       always() &&
-      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
-       needs.quality-gates.outputs.run_database == 'true')
+      needs.impact-plan.result == 'success' &&
+      (needs.impact-plan.outputs.execution_mode != 'selective' ||
+       needs.impact-plan.outputs.run_database == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -271,11 +326,12 @@ jobs:
 
   messaging-tests:
     name: Messaging transports and Sagas
-    needs: quality-gates
+    needs: impact-plan
     if: >-
       always() &&
-      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
-       needs.quality-gates.outputs.run_messaging == 'true')
+      needs.impact-plan.result == 'success' &&
+      (needs.impact-plan.outputs.execution_mode != 'selective' ||
+       needs.impact-plan.outputs.run_messaging == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -306,11 +362,12 @@ jobs:
 
   core-tests:
     name: Core framework
-    needs: quality-gates
+    needs: impact-plan
     if: >-
       always() &&
-      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
-       needs.quality-gates.outputs.run_core == 'true')
+      needs.impact-plan.result == 'success' &&
+      (needs.impact-plan.outputs.execution_mode != 'selective' ||
+       needs.impact-plan.outputs.run_core == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -337,11 +394,12 @@ jobs:
 
   integration-tests:
     name: Cross-cutting integration
-    needs: quality-gates
+    needs: impact-plan
     if: >-
       always() &&
-      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
-       needs.quality-gates.outputs.run_integration == 'true')
+      needs.impact-plan.result == 'success' &&
+      (needs.impact-plan.outputs.execution_mode != 'selective' ||
+       needs.impact-plan.outputs.run_integration == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -372,11 +430,12 @@ jobs:
 
   http-tests:
     name: HTTP framework unit and pipeline tests
-    needs: quality-gates
+    needs: impact-plan
     if: >-
       always() &&
-      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
-       needs.quality-gates.outputs.run_http == 'true')
+      needs.impact-plan.result == 'success' &&
+      (needs.impact-plan.outputs.execution_mode != 'selective' ||
+       needs.impact-plan.outputs.run_http == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -404,10 +463,11 @@ jobs:
   impact-report:
     name: Impact plan and execution evidence
     if: always()
-    needs: [quality-gates, native-aot, database-tests, messaging-tests, core-tests, integration-tests, http-tests]
+    needs: [impact-plan, quality-gates, native-aot, database-tests, messaging-tests, core-tests, integration-tests, http-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
+      IMPACT_PLAN_JOB_RESULT: ${{ needs.impact-plan.result }}
       QUALITY_JOB_RESULT: ${{ needs.quality-gates.result }}
       NATIVE_AOT_JOB_RESULT: ${{ needs.native-aot.result }}
       DATABASE_JOB_RESULT: ${{ needs.database-tests.result }}
@@ -418,6 +478,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Download immutable impact plan
+        if: needs.impact-plan.result == 'success'
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: impact-plan
+          path: artifacts/impact-input/impact-plan
       - name: Download quality evidence
         uses: actions/download-artifact@v4
         continue-on-error: true
@@ -454,11 +521,35 @@ jobs:
         with:
           name: http-test-reports
           path: artifacts/impact-input/http
+      - name: Record planner failure as missing validation evidence
+        if: needs.impact-plan.result != 'success'
+        shell: bash
+        run: |
+          mkdir -p artifacts/impact-graph
+          cat > artifacts/impact-graph/impact-report.json <<EOF
+          {
+            "schemaVersion": 1,
+            "plannerStatus": "${{ needs.impact-plan.result }}",
+            "executionMode": "Not evaluated",
+            "selectedSuiteCoverage": "Not evaluated",
+            "detail": "The impact planner did not complete successfully. All downstream validation jobs were blocked."
+          }
+          EOF
+          {
+            echo "## Impact plan and validation evidence"
+            echo
+            echo "**Planner:** ${{ needs.impact-plan.result }}"
+            echo
+            echo "No package test or Native AOT job is permitted to run without a successfully published impact plan."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
       - name: Aggregate impact and observed full-run results
+        if: needs.impact-plan.result == 'success'
         shell: bash
         run: |
           python3 scripts/impact_report.py \
             --input-root artifacts/impact-input \
+            --plan artifacts/impact-input/impact-plan/impact-plan.json \
             --output artifacts/impact-graph/impact-report.json \
             --summary-file "$GITHUB_STEP_SUMMARY"
       - name: Upload impact comparison report
