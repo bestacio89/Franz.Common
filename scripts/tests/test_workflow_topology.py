@@ -14,16 +14,25 @@ class WorkflowTopologyTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.content = WORKFLOW.read_text(encoding="utf-8")
 
+    def jobs_section(self) -> str:
+        match = re.search(
+            r"(?ms)^jobs:\s*\n(.*?)(?=^[^\s#][^:\n]*:|\Z)",
+            self.content,
+        )
+        self.assertIsNotNone(match, "Workflow 'jobs' section is missing.")
+        return match.group(1)
+
     def job(self, name: str) -> str:
+        jobs = self.jobs_section()
         match = re.search(
             rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  [a-z0-9-]+:\n|\Z)",
-            self.content,
+            jobs,
         )
         self.assertIsNotNone(match, f"Workflow job '{name}' is missing.")
         return match.group(1)
 
     def test_impact_planner_is_the_first_job_and_does_not_execute_tests(self) -> None:
-        jobs = re.findall(r"(?m)^  ([a-z0-9-]+):$", self.content)
+        jobs = re.findall(r"(?m)^  ([a-z0-9-]+):$", self.jobs_section())
         self.assertTrue(jobs)
         self.assertEqual("impact-plan", jobs[0])
 
