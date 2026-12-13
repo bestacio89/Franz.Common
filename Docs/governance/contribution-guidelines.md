@@ -65,7 +65,7 @@ Every PR must include:
 
 ## 7. CI Validation
 
-The dependency-validation workflow is impact-driven. The impact planner must complete successfully before any package test suite or Native AOT matrix job can start. Contributors should review the selected suites and fallback reasons in the workflow summary. The execution contract and fail-closed rules are documented in [Impact-Driven CI Validation](impact-driven-ci.md).
+The dependency-validation workflow is impact-driven. The impact planner is the mandatory first job and the sole prerequisite for selected suite and Native AOT execution. Global build, package, security and architecture gates fan out in parallel after planning; they remain mandatory but do not serialize the selected test suites. Contributors should review the execution diagram, selected suites and fallback reasons in the workflow summary. The orchestration rationale and fail-closed rules are documented in [Impact-Driven CI Validation](impact-driven-ci.md).
 
 Every change to CI graph extraction, impact resolution, suite ownership, workflow dependencies or evidence aggregation must include corresponding regression tests and an updated governance document when the execution contract changes.
 

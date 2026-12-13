@@ -4,7 +4,40 @@
 
 The dependency-validation workflow uses the evaluated MSBuild dependency graph to select the smallest complete test-suite scope affected by a pull request. Selective execution is permitted only after a dedicated impact-planning job has successfully produced and published a validated plan.
 
-The planner is an execution prerequisite, not a reporting step. No package test suite or Native AOT matrix job may start before it succeeds.
+The planner is an execution prerequisite, not a reporting step. It is the mandatory first job in the dependency-validation DAG and the sole prerequisite for downstream validation fan-out. Planning determines *what* must execute; it does not wait for global build and quality work to finish before releasing the selected suites.
+
+## Execution topology
+
+```mermaid
+flowchart TD
+    TRIGGER["Pull request / mainline push / manual run"] --> PLAN["Impact planner"]
+
+    PLAN -->|validated plan| GLOBAL["Global quality gates"]
+    PLAN -->|run_database| DB["Database provider suite"]
+    PLAN -->|run_messaging| MSG["Messaging and Saga suite"]
+    PLAN -->|run_core| CORE["Core framework suite"]
+    PLAN -->|run_integration| INT["Cross-cutting integration suite"]
+    PLAN -->|run_http| HTTP["HTTP component and integration suite"]
+    PLAN -->|run_quality| AOT["Native AOT matrix"]
+
+    GLOBAL --> REPORT["Evidence aggregator"]
+    DB --> REPORT
+    MSG --> REPORT
+    CORE --> REPORT
+    INT --> REPORT
+    HTTP --> REPORT
+    AOT --> REPORT
+
+    PLAN -.->|plan artifact and job result| REPORT
+```
+
+### Why the graph is structured this way
+
+- **Planning precedes execution:** the evaluated dependency graph and impact resolver must finish before any package test or Native AOT work becomes eligible. This prevents uncontrolled test execution before the affected scope is known.
+- **The planner is the only fan-out gate:** each selected suite and the Native AOT matrix depends directly on `impact-plan`. A suite does not depend on `quality-gates`; otherwise a slow or unrelated global build would serialize the test fan-out and defeat the planner's orchestration role.
+- **Global quality remains mandatory and parallel:** build, pack, package-consumer checks, NuGet auditing and architecture validation start after planning, independently of selected suites. Selective test execution never suppresses these repository-wide quality controls.
+- **Selection is explicit:** suite outputs determine which suite jobs run. Native AOT is controlled by the quality-suite selection. Full-validation modes select every configured suite.
+- **Aggregation is the convergence point:** the report waits for the planner, global gates and every suite/AOT job. It compares intended selection with observed execution and evidence; it does not control when execution begins.
 
 ## Workflow phases
 
@@ -15,21 +48,15 @@ The planner is an execution prerequisite, not a reporting step. No package test 
    - Restore the solution and in-repository projects outside the solution that participate in graph ownership.
    - Evaluate and validate the MSBuild dependency graph, including project references, analyzer edges, source/import ownership and direct/transitive NuGet package dependencies.
    - Resolve the pull-request diff against the evaluated graph, map affected test projects to the suite manifest, and publish the immutable `impact-plan` artifact and job outputs.
-   - This phase may restore dependencies to obtain MSBuild assets; it must not build package outputs or execute package test suites.
+   - Restore is permitted to obtain MSBuild assets; this phase must not build package outputs or execute package test suites.
 
-2. **Global quality gates**
-   - Build and pack the solution.
-   - Validate package contents and package consumers.
-   - Run mandatory architecture validation.
-   - Run NuGet security auditing and enforce the vulnerability gate.
-   - These repository-wide gates remain mandatory regardless of the selective test plan.
+2. **Parallel fan-out after successful planning**
+   - **Global quality gates:** build and pack the solution, validate package contents and package consumers, run mandatory architecture validation, and enforce NuGet security auditing.
+   - **Impact-selected suites:** database, messaging, core, integration and HTTP jobs run only when selected by the planner or when full validation is required.
+   - **Native AOT:** the matrix runs only when the quality suite is selected, or when full validation is required.
+   - Every execution job depends directly on a successful planner result. Planner failure, cancellation or missing outputs blocks execution; it never triggers an unplanned full run.
 
-3. **Impact-selected validation**
-   - Database, messaging, core, integration and HTTP suite jobs consume only the planner's outputs.
-   - The Native AOT matrix runs only when the quality suite is selected, or when full validation is required.
-   - Each downstream execution job explicitly requires a successful planner result. A failed, cancelled or missing planner result blocks execution; it never falls back to running all suites without a plan.
-
-4. **Evidence aggregation**
+3. **Evidence aggregation**
    - The aggregator waits for the planner, global quality gates, suite jobs and Native AOT matrix.
    - It compares the published plan with observed job conclusions and suite summary artifacts.
    - Selected suites require complete passing evidence. Missing evidence is `Not evaluated`, never `Passed`.
@@ -57,19 +84,20 @@ The resolver must fail closed for unknown ownership, incomplete graph/package da
 ## Required invariants
 
 1. The planner is the first job in the dependency-validation DAG.
-2. Every package test job and the Native AOT matrix has a successful planner dependency.
-3. No downstream job infers a full run from missing outputs. Missing outputs or planner failure block execution.
-4. Build, package, security-audit and architecture gates remain mandatory.
-5. Mainline pushes and manual full runs execute every configured suite.
-6. Selected suite evidence must be complete and passing; missing, skipped, cancelled or failed evidence cannot satisfy selected coverage.
-7. Full fallback is mandatory whenever the resolver cannot prove a safe selective scope.
-8. The workflow report records both intended selection and observed execution state.
+2. Every package test job and the Native AOT matrix has a direct dependency on the planner and requires its successful result.
+3. Suite and Native AOT jobs must not depend on global quality gates; global gates and selected execution fan out in parallel after planning.
+4. No downstream job infers a full run from missing outputs. Missing outputs or planner failure block execution.
+5. Build, package, security-audit and architecture gates remain mandatory.
+6. Mainline pushes and manual full runs execute every configured suite.
+7. Selected suite evidence must be complete and passing; missing, skipped, cancelled or failed evidence cannot satisfy selected coverage.
+8. Full fallback is mandatory whenever the resolver cannot prove a safe selective scope.
+9. The workflow report records both intended selection and observed execution state.
 
 ## Change and review requirements
 
 Changes to the project graph extractor, resolver, suite manifest, workflow dependencies, job conditions or report schema are CI-governance changes. They require:
 - unit tests for graph/resolver/report behavior;
-- workflow-topology regression tests proving the planner gates all execution jobs;
+- workflow-topology regression tests proving the planner gates all execution jobs and suite jobs do not wait for global quality gates;
 - a full-validation run on the PR that changes the orchestration contract;
 - a subsequent narrow source-only or package-only PR to observe a real selective run.
 

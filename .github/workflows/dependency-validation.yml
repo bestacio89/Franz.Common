@@ -294,7 +294,7 @@ jobs:
 
   database-tests:
     name: Database providers
-    needs: [impact-plan, quality-gates]
+    needs: impact-plan
     if: >-
       always() &&
       needs.impact-plan.result == 'success' &&
@@ -330,7 +330,7 @@ jobs:
 
   messaging-tests:
     name: Messaging transports and Sagas
-    needs: [impact-plan, quality-gates]
+    needs: impact-plan
     if: >-
       always() &&
       needs.impact-plan.result == 'success' &&
@@ -366,7 +366,7 @@ jobs:
 
   core-tests:
     name: Core framework
-    needs: [impact-plan, quality-gates]
+    needs: impact-plan
     if: >-
       always() &&
       needs.impact-plan.result == 'success' &&
@@ -398,7 +398,7 @@ jobs:
 
   integration-tests:
     name: Cross-cutting integration
-    needs: [impact-plan, quality-gates]
+    needs: impact-plan
     if: >-
       always() &&
       needs.impact-plan.result == 'success' &&
@@ -434,7 +434,7 @@ jobs:
 
   http-tests:
     name: HTTP framework unit and pipeline tests
-    needs: [impact-plan, quality-gates]
+    needs: impact-plan
     if: >-
       always() &&
       needs.impact-plan.result == 'success' &&

@@ -56,12 +56,32 @@ class WorkflowTopologyTests(unittest.TestCase):
         ):
             with self.subTest(job=job_name):
                 job = self.job(job_name)
-                self.assertIn("needs: [impact-plan, quality-gates]", job)
+                self.assertRegex(job, r"(?m)^    needs: impact-plan$")
+                self.assertNotIn("quality-gates", re.search(r"(?m)^    needs:.*$", job).group(0))
                 self.assertIn("needs.impact-plan.result == 'success'", job)
                 self.assertIn(
                     f"needs.impact-plan.outputs.run_{suite_name} == 'true'",
                     job,
                 )
+
+    def test_suite_jobs_fan_out_from_planner_without_waiting_for_global_quality_gates(self) -> None:
+        quality = self.job("quality-gates")
+        self.assertRegex(quality, r"(?m)^    needs: impact-plan$")
+
+        for job_name in (
+            "database-tests",
+            "messaging-tests",
+            "core-tests",
+            "integration-tests",
+            "http-tests",
+        ):
+            with self.subTest(job=job_name):
+                job = self.job(job_name)
+                needs = re.search(r"(?m)^    needs:.*$", job)
+                self.assertIsNotNone(needs)
+                self.assertEqual("    needs: impact-plan", needs.group(0))
+                self.assertNotIn("quality-gates", needs.group(0))
+                self.assertIn("needs.impact-plan.result == 'success'", job)
 
     def test_native_aot_matrix_is_planner_gated_by_quality_suite_selection(self) -> None:
         native = self.job("native-aot")
