@@ -138,10 +138,8 @@ class ImpactReportTests(unittest.TestCase):
         report = impact_report.aggregate(self.plan, self.manifest, self.root, self.jobs)
         self.assertEqual("Failed", report["suiteResults"]["core"]["status"])
 
-    def test_duplicate_artifacts_for_same_attempt_are_rejected(self):
-        for suffix in ["a", "b"]:
-            folder = self.root / f"core-test-reports-attempt-3{suffix}"
-            folder.mkdir()
+    def test_malformed_attempt_artifact_is_rejected(self):
+        (self.root / "core-test-reports-attempt-three").mkdir()
         with self.assertRaises(ValueError):
             impact_report.latest_attempt_artifact(self.root, "core")
 
