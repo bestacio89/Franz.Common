@@ -7,7 +7,7 @@
   <Import Project="..\..\common.targets" />
 
   <ItemGroup>
-    <PackageReference Include="SharpCompress" Version="0.50.7" />
+    <PackageReference Include="SharpCompress" />
   </ItemGroup>
 
 	<ItemGroup>

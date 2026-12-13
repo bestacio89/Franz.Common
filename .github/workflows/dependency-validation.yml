@@ -5,12 +5,17 @@ on:
     branches:
       - develop
       - main
+  push:
+    branches:
+      - develop
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: dependency-validation-v7-${{ github.ref }}
+  group: dependency-validation-v8-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -20,11 +25,20 @@ env:
 jobs:
   quality-gates:
     name: Build, package, AOT, and architecture
+    outputs:
+      impact_execution_mode: ${{ steps.impact_plan.outputs.execution_mode }}
+      run_database: ${{ steps.impact_plan.outputs.run_database }}
+      run_messaging: ${{ steps.impact_plan.outputs.run_messaging }}
+      run_core: ${{ steps.impact_plan.outputs.run_core }}
+      run_integration: ${{ steps.impact_plan.outputs.run_integration }}
+      run_http: ${{ steps.impact_plan.outputs.run_http }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Validate public package READMEs
         run: python3 scripts/validate-package-readmes.py
@@ -37,17 +51,54 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - name: Test project graph tooling
+        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+
       - name: Restore with NuGet security auditing
         id: restore
         shell: bash
         run: |
           set -o pipefail
           dotnet restore Franz.Common.slnx --force-evaluate -p:NuGetAudit=true -p:NuGetAuditLevel=low 2>&1 | tee restore-audit.log
+
+          # These projects are intentionally outside the solution and still belong
+          # to the evaluated graph, so restore them explicitly before graph extraction.
+          for project in \
+            benchmarks/Franz.Common.EntityFramework.Auditing.Benchmarks/Franz.Common.EntityFramework.Auditing.Benchmarks.csproj \
+            sources/Franz.Common.AutoMapper/Franz.Common.AutoMapper.csproj \
+            sources/Franz.Common.CosmosDB/Franz.Common.CosmosDB.csproj \
+            tests/Franz.Common.AotSmokeTest/Franz.Common.AotSmokeTest.csproj
+          do
+            dotnet restore "$project" --force-evaluate -p:NuGetAudit=true -p:NuGetAuditLevel=low 2>&1 | tee -a restore-audit.log
+          done
+
           if grep -E 'NU190[1-4]' restore-audit.log; then
             echo "vulnerabilities_found=true" >> "$GITHUB_OUTPUT"
             echo "::warning::NuGet restore reported vulnerable packages; build and tests will still run for diagnosis."
           else
             echo "vulnerabilities_found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate evaluated MSBuild dependency graph
+        run: python3 scripts/project_graph.py --configuration "${{ env.BUILD_CONFIGURATION }}"
+
+      - name: Resolve CI impact and publish execution plan
+        id: impact_plan
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            python3 scripts/impact_resolver.py \
+              --base-ref "$PR_BASE_SHA" \
+              --head-ref "$GITHUB_SHA" \
+              --github-output "$GITHUB_OUTPUT" \
+              --output artifacts/impact-graph/impact-plan.json
+          else
+            python3 scripts/impact_resolver.py \
+              --full-validation \
+              --github-output "$GITHUB_OUTPUT" \
+              --output artifacts/impact-graph/impact-plan.json
           fi
 
       - name: Build solution
@@ -125,6 +176,13 @@ jobs:
       - name: Test framework architecture policies
         run: dotnet test tests/Franz.Common.Architecture.Tests/Franz.Common.Architecture.Tests.csproj --configuration Release --no-build --no-restore --logger "trx;LogFileName=architecture-tests.trx"
 
+      - name: Record quality-suite validation result
+        if: success()
+        shell: bash
+        run: |
+          mkdir -p artifacts/impact-graph
+          printf '{"status":"Passed","checks":["framework-and-messaging-native-aot","architecture-tests"]}\n' > artifacts/impact-graph/quality-validation.json
+
       - name: Enforce vulnerability gate
         if: always() && steps.restore.outputs.vulnerabilities_found == 'true'
         shell: bash
@@ -141,6 +199,7 @@ jobs:
             restore-audit.log
             **/TestResults/*.trx
             **/CompatibilitySuppressions.xml
+            artifacts/impact-graph/**
           if-no-files-found: warn
 
 
@@ -178,6 +237,11 @@ jobs:
 
   database-tests:
     name: Database providers
+    needs: quality-gates
+    if: >-
+      always() &&
+      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
+       needs.quality-gates.outputs.run_database == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -208,6 +272,11 @@ jobs:
 
   messaging-tests:
     name: Messaging transports and Sagas
+    needs: quality-gates
+    if: >-
+      always() &&
+      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
+       needs.quality-gates.outputs.run_messaging == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -238,6 +307,11 @@ jobs:
 
   core-tests:
     name: Core framework
+    needs: quality-gates
+    if: >-
+      always() &&
+      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
+       needs.quality-gates.outputs.run_core == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -264,6 +338,11 @@ jobs:
 
   integration-tests:
     name: Cross-cutting integration
+    needs: quality-gates
+    if: >-
+      always() &&
+      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
+       needs.quality-gates.outputs.run_integration == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -291,3 +370,102 @@ jobs:
             **/TestResults/*.trx
             container-diagnostics/**
           if-no-files-found: warn
+
+  http-tests:
+    name: HTTP framework unit and pipeline tests
+    needs: quality-gates
+    if: >-
+      always() &&
+      (needs.quality-gates.outputs.impact_execution_mode != 'selective' ||
+       needs.quality-gates.outputs.run_http == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Restore
+        run: dotnet restore Franz.Common.slnx --force-evaluate -p:NuGetAudit=true -p:NuGetAuditLevel=low
+      - name: Validate test-suite ownership
+        run: python3 scripts/run-test-suite.py
+      - name: Run HTTP suite
+        run: python3 scripts/run-test-suite.py http --configuration Release --no-restore
+      - name: Upload HTTP reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: http-test-reports
+          path: |
+            artifacts/test-results/**
+            **/TestResults/*.trx
+          if-no-files-found: warn
+
+  impact-report:
+    name: Impact plan and execution evidence
+    if: always()
+    needs: [quality-gates, native-aot, database-tests, messaging-tests, core-tests, integration-tests, http-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      QUALITY_JOB_RESULT: ${{ needs.quality-gates.result }}
+      NATIVE_AOT_JOB_RESULT: ${{ needs.native-aot.result }}
+      DATABASE_JOB_RESULT: ${{ needs.database-tests.result }}
+      MESSAGING_JOB_RESULT: ${{ needs.messaging-tests.result }}
+      CORE_JOB_RESULT: ${{ needs.core-tests.result }}
+      INTEGRATION_JOB_RESULT: ${{ needs.integration-tests.result }}
+      HTTP_JOB_RESULT: ${{ needs.http-tests.result }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Download quality evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: quality-gate-reports
+          path: artifacts/impact-input/quality
+      - name: Download database evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: database-test-reports
+          path: artifacts/impact-input/database
+      - name: Download messaging evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: messaging-test-reports
+          path: artifacts/impact-input/messaging
+      - name: Download core evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: core-test-reports
+          path: artifacts/impact-input/core
+      - name: Download integration evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: integration-test-reports
+          path: artifacts/impact-input/integration
+      - name: Download HTTP evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: http-test-reports
+          path: artifacts/impact-input/http
+      - name: Aggregate impact and observed full-run results
+        shell: bash
+        run: |
+          python3 scripts/impact_report.py \
+            --input-root artifacts/impact-input \
+            --output artifacts/impact-graph/impact-report.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
+      - name: Upload impact comparison report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: impact-comparison-report
+          path: artifacts/impact-graph/impact-report.json
+          if-no-files-found: error

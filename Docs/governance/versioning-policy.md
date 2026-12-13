@@ -9,7 +9,18 @@ Franz.Common uses semantic versioning (SemVer) for its published NuGet packages.
 | NuGet package version | `common.targets` | All packages importing this file inherit the same release version unless an explicit project-level exception is documented. |
 | .NET target framework | `common.targets` and project-specific target settings | Supported library projects target `.NET 10` (`net10.0`). Any multi-target or legacy exception must be intentional and documented. |
 | .NET SDK | `global.json` | CI and local builds use the pinned SDK feature band. Azure DevOps must install the same SDK version. |
-| Third-party NuGet dependencies | `PackageReference` versions in project files | Upgrade to a tested compatible version; do not assume all packages share a version number. A future central package file must preserve compatibility exceptions. |
+| Third-party NuGet dependency versions | Root `Directory.Packages.props` | Central Package Management owns each third-party package version. Project files declare consumption through `PackageReference` without inline versions. Compatibility exceptions must be reviewed and represented in the central catalog, not by project-level overrides. |
+
+## Dependency management
+
+The repository's Central Package Management rules are documented in
+[`central-package-management.md`](central-package-management.md).
+
+- `common.targets` continues to own the Franz.Common product release version and shared build metadata.
+- `Directory.Packages.props` owns third-party package versions.
+- Project files retain only the package dependencies they actually consume.
+- Do not add inline `Version` attributes or project-level `VersionOverride` values.
+- Review resolved transitive dependencies and NuGet security advisories; a direct package pin is not proof that the resolved graph is safe.
 
 ## Release version
 
@@ -33,4 +44,4 @@ Before publishing packages:
 4. Verify that optional infrastructure providers remain compatible with the selected EF Core version.
 5. Publish only from the approved release branch and only after the validation pipeline passes.
 
-A direct dependency pin is not proof that the resolved transitive graph is safe. Do not suppress provider compatibility warnings to make a build appear clean.
+Do not suppress provider compatibility warnings or security advisories to make a build appear clean.
