@@ -1,28 +1,31 @@
+using Franz.Common.Serialization;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
-
-using Newtonsoft.Json;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Franz.Common.Http.Headers;
 
 public class ComplexModelBinder : IModelBinder
 {
-  public Task BindModelAsync(ModelBindingContext bindingContext)
-  {
-    var headerKey = bindingContext.ModelMetadata.ParameterName;
-    if (!string.IsNullOrEmpty(headerKey) &&
-      bindingContext.HttpContext.Request.Headers.TryGetValue(headerKey, out var headerValue))
+    public Task BindModelAsync(ModelBindingContext bindingContext)
     {
-      var modelType = bindingContext.ModelMetadata.ModelType;
+        ArgumentNullException.ThrowIfNull(bindingContext);
 
-      if (!string.IsNullOrEmpty(headerValue))
-      {
-#pragma warning disable CS8604 // Possible null reference argument.
-        bindingContext.Model = JsonConvert.DeserializeObject(headerValue, modelType)!;
-#pragma warning restore CS8604 // Possible null reference argument.
-        bindingContext.Result = ModelBindingResult.Success(bindingContext.Model);
-      }
+        var headerKey = bindingContext.ModelMetadata.ParameterName;
+        if (string.IsNullOrEmpty(headerKey) ||
+            !bindingContext.HttpContext.Request.Headers.TryGetValue(headerKey, out var headerValue) ||
+            string.IsNullOrEmpty(headerValue.ToString()))
+        {
+            return Task.CompletedTask;
+        }
+
+        var serializer = bindingContext.HttpContext.RequestServices
+            .GetRequiredService<IJsonSerializer>();
+
+        var modelType = bindingContext.ModelMetadata.ModelType;
+        var model = serializer.Deserialize(headerValue.ToString(), modelType);
+
+        bindingContext.Result = ModelBindingResult.Success(model);
+
+        return Task.CompletedTask;
     }
-
-    return Task.CompletedTask;
-  }
 }
