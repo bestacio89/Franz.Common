@@ -16,7 +16,7 @@ public sealed class HttpClientContractTests
     [Fact]
     public async Task ExceptionDelegatingHandler_MapsStructuredErrorResponse()
     {
-        using var handler = new ExceptionDelegatingHandler(new SystemTextJsonSerializer([]))
+        using var handler = new ExceptionDelegatingHandler(new SystemTextJsonSerializer([], HttpTestJsonSerializerContext.Default))
         {
             InnerHandler = new StubHttpMessageHandler(
                 (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
@@ -38,7 +38,7 @@ public sealed class HttpClientContractTests
     [Fact]
     public async Task ExceptionDelegatingHandler_UsesReasonPhraseForNonJsonErrorResponse()
     {
-        using var handler = new ExceptionDelegatingHandler(new SystemTextJsonSerializer([]))
+        using var handler = new ExceptionDelegatingHandler(new SystemTextJsonSerializer([], HttpTestJsonSerializerContext.Default))
         {
             InnerHandler = new StubHttpMessageHandler(
                 (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway)
@@ -61,7 +61,7 @@ public sealed class HttpClientContractTests
     [Fact]
     public async Task ExceptionDelegatingHandler_UsesReasonPhraseWhenErrorMessageIsNull()
     {
-        using var handler = new ExceptionDelegatingHandler(new SystemTextJsonSerializer([]))
+        using var handler = new ExceptionDelegatingHandler(new SystemTextJsonSerializer([], HttpTestJsonSerializerContext.Default))
         {
             InnerHandler = new StubHttpMessageHandler(
                 (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
@@ -83,7 +83,7 @@ public sealed class HttpClientContractTests
     [Fact]
     public async Task ExceptionDelegatingHandler_PassesSuccessfulResponsesThrough()
     {
-        using var handler = new ExceptionDelegatingHandler(new SystemTextJsonSerializer([]))
+        using var handler = new ExceptionDelegatingHandler(new SystemTextJsonSerializer([], HttpTestJsonSerializerContext.Default))
         {
             InnerHandler = new StubHttpMessageHandler(
                 (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted)))
@@ -105,7 +105,7 @@ public sealed class HttpClientContractTests
 
         var accessor = new HeaderContextAccessor(
             new HttpContextAccessor { HttpContext = httpContext },
-            new SystemTextJsonSerializer([]));
+            new SystemTextJsonSerializer([], HttpTestJsonSerializerContext.Default));
         var propagationOptions = new HeaderPropagationOptions();
         propagationOptions.Headers.Add("X-Correlation-Id");
         var propagationRegister = new HeaderPropagationRegister(
@@ -143,7 +143,7 @@ public sealed class HttpClientContractTests
         httpContext.Request.Headers["Authorization"] = "Bearer propagated-token";
         var accessor = new HeaderContextAccessor(
             new HttpContextAccessor { HttpContext = httpContext },
-            new SystemTextJsonSerializer([]));
+            new SystemTextJsonSerializer([], HttpTestJsonSerializerContext.Default));
         var builder = new AuthorizationRequestBuilder(accessor);
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://service.example.test/resource");
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", "explicit-credentials");

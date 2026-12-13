@@ -98,7 +98,7 @@ public sealed class HttpServiceContractTests
             BaseAddress = new Uri("https://service.example.test/")
         };
 
-        return new TestHttpService(new FixedHttpClientFactory(client), new SystemTextJsonSerializer([]));
+        return new TestHttpService(new FixedHttpClientFactory(client), new SystemTextJsonSerializer([], HttpTestJsonSerializerContext.Default));
     }
 
     private sealed class TestHttpService(
@@ -121,9 +121,9 @@ public sealed class HttpServiceContractTests
         public HttpClient CreateClient(string name) => client;
     }
 
-    private sealed record RequestPayload(string Name);
+    internal sealed record RequestPayload(string Name);
 
-    private sealed record ResponsePayload(int Value);
+    internal sealed record ResponsePayload(int Value);
 
     private sealed class TrackingHttpMessageHandler(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
