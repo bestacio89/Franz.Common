@@ -35,7 +35,7 @@ public sealed class HttpHeaderJsonMigrationTests
         var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
         var bindingContext = DefaultModelBindingContext.CreateBindingContext(
             actionContext,
-            new EmptyValueProvider(),
+            new CompositeValueProvider(),
             metadata,
             new BindingInfo(),
             "requestMetadata");
