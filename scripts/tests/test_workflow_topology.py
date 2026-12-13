@@ -115,9 +115,15 @@ class WorkflowTopologyTests(unittest.TestCase):
         self.assertIn("if: always()", report)
         self.assertIn("--plan artifacts/impact-input/impact-plan/impact-plan.json", report)
         planner = self.job("impact-plan")
-        self.assertIn("path: artifacts/impact-graph/*.json", planner)
-        self.assertIn("if-no-files-found: error", planner)
-        self.assertNotIn("planner-restore.log", planner)
+        upload_step = "      - name: Upload immutable impact plan"
+        self.assertIn(upload_step, planner, "Impact-plan artifact upload step is missing.")
+        upload_start = planner.index(upload_step)
+        next_step = planner.find("      - name:", upload_start + len(upload_step))
+        upload = planner[upload_start:next_step if next_step >= 0 else None]
+        self.assertIn("path: artifacts/impact-graph/*.json", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertNotIn("planner-restore.log", upload)
+        self.assertIn("tee planner-restore.log", planner)
         self.assertIn("path: artifacts/impact-input/impact-plan", report)
         self.assertIn("Record planner failure as missing validation evidence", report)
 
