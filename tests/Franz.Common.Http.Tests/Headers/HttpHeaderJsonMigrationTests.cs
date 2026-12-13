@@ -50,6 +50,31 @@ public sealed class HttpHeaderJsonMigrationTests
     }
 
     [Fact]
+    public void HeaderRequiredActionConstraint_AcceptsPrimitiveValuesWithoutJsonMetadata()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IJsonSerializer>(CreateSerializer());
+        using var provider = services.BuildServiceProvider();
+
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = provider
+        };
+        httpContext.Request.Headers["X-Attempt"] = "42";
+
+        var constraint = new HeaderRequiredActionConstraint
+        {
+            HeaderType = typeof(int),
+            HeaderName = "X-Attempt"
+        };
+
+        constraint.Accept(new ActionConstraintContext
+        {
+            RouteContext = new RouteContext(httpContext)
+        }).Should().BeTrue();
+    }
+
+    [Fact]
     public void HeaderRequiredActionConstraint_AcceptsTypedJsonUsingConfiguredSerializer()
     {
         var services = new ServiceCollection();
