@@ -89,22 +89,24 @@ def suite_state(
     if execution_mode == "selective" and not selected and workflow == "Skipped":
         return "Skipped", "Intentionally not executed; excluded by the impact plan."
 
+    # The workflow conclusion is authoritative for whether this producer actually
+    # executed. A stale or retained summary artifact must never override a skipped,
+    # cancelled, or failed job. Selective, unselected skips are handled above.
+    if workflow in {"Failed", "Cancelled", "Skipped"}:
+        return workflow, f"Latest workflow job conclusion was {job}."
+
     artifact = latest_attempt_artifact(root, name)
     if artifact is None:
-        if workflow in {"Failed", "Cancelled", "Skipped"}:
-            return workflow, f"Workflow job concluded {job}; no attempt-scoped report was available."
         return "Not evaluated", "No suite evidence artifact was produced."
-
-    if workflow in {"Failed", "Cancelled"}:
-        return workflow, f"Latest workflow job conclusion was {job}."
     path = find_one(artifact, "summary.json")
     if path is None:
         return "Not evaluated", "Latest attempt artifact contains no suite summary."
     status = str(read_json(path).get("status", "")).casefold()
+    attempt = artifact.name.rsplit("-", 1)[-1]
     if status == "passed":
-        return "Passed", f"Attempt {artifact.name.rsplit('-', 1)[-1]} suite summary reports passed."
+        return "Passed", f"attempt {attempt} suite summary reports passed."
     if status == "failed":
-        return "Failed", f"Attempt {artifact.name.rsplit('-', 1)[-1]} suite summary reports failed."
+        return "Failed", f"attempt {attempt} suite summary reports failed."
     return "Not evaluated", "Latest attempt suite summary has no recognized terminal status."
 
 
@@ -134,7 +136,8 @@ def quality_state(
         return "Failed", "Latest quality validation marker does not report Passed."
     if native != "Passed":
         return "Not evaluated", f"Native AOT matrix state is {native}."
-    return "Passed", f"Quality validation marker passed in attempt {artifact.name.rsplit('-', 1)[-1]}; Native AOT passed."
+    attempt = artifact.name.rsplit("-", 1)[-1]
+    return "Passed", f"Quality validation marker passed in attempt {attempt}; Native AOT passed."
 
 
 def coverage(items: dict[str, dict[str, str]], allow_skipped: bool = False) -> str:
