@@ -48,13 +48,14 @@ Registration also adds the package's request-builder and exception delegating ha
 
 ```csharp
 using Franz.Common.Http.Client;
+using Franz.Common.Serialization;
 
 public sealed class OrdersClient : HttpService
 {
     public OrdersClient(
         IHttpClientFactory factory,
-        IEnumerable<Newtonsoft.Json.JsonConverter> converters)
-        : base(factory, converters) { }
+        IJsonSerializer jsonSerializer)
+        : base(factory, jsonSerializer) { }
 
     public Task<OrderDto> GetOrderAsync(Guid id, CancellationToken ct) =>
         GetRequestAsync<OrderDto>($"orders/{id}", ct);
@@ -67,9 +68,9 @@ Prefer the asynchronous methods and pass the caller's cancellation token. Synchr
 
 ## Request and response behavior
 
-- Requests use the configured `HttpClient` and the package's configured JSON converters.
+- Requests and typed responses use the injected `IJsonSerializer`, backed by the framework's `System.Text.Json` implementation. Register serializers with `AddHttpServices`; Native AOT applications must register an application-owned `JsonSerializerContext` with `AddSerializers(context)` before resolving HTTP services.
 - Non-success responses are checked by the internal send path; inspect the concrete exception contract before translating failures at the application boundary.
-- Header values are serialized before being added to `HttpRequestMessage.Headers`.
+- Header values are serialized through the same `IJsonSerializer` contract before being added to `HttpRequestMessage.Headers`.
 - Multipart helpers support ordinary content parameters and file parameters.
 - Download helpers return a temporary-file-backed stream; dispose it to remove the backing file.
 

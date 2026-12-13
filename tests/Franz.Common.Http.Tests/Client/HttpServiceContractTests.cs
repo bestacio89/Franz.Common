@@ -1,6 +1,7 @@
 using System.Net;
 using FluentAssertions;
 using Franz.Common.Http.Client;
+using Franz.Common.Serialization;
 using Microsoft.Extensions.Http;
 
 namespace Franz.Common.Http.Tests.Client;
@@ -56,6 +57,29 @@ public sealed class HttpServiceContractTests
     }
 
     [Fact]
+    public async Task PostRequestAsync_UsesSystemTextJsonForRequestAndResponsePayloads()
+    {
+        string? observedRequestBody = null;
+        var handler = new TrackingHttpMessageHandler(async (request, _) =>
+        {
+            observedRequestBody = await request.Content!.ReadAsStringAsync();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"value":42}""")
+            };
+        });
+        using var service = CreateService(handler);
+
+        var response = await service.PostAsync<ResponsePayload>(
+            "/resource",
+            new RequestPayload("franz"),
+            CancellationToken.None);
+
+        observedRequestBody.Should().Be("""{"name":"franz"}""");
+        response.Value.Should().Be(42);
+    }
+
+    [Fact]
     public void Dispose_DisposesTheHttpClientAndItsHandler()
     {
         var handler = new TrackingHttpMessageHandler(
@@ -74,20 +98,32 @@ public sealed class HttpServiceContractTests
             BaseAddress = new Uri("https://service.example.test/")
         };
 
-        return new TestHttpService(new FixedHttpClientFactory(client));
+        return new TestHttpService(new FixedHttpClientFactory(client), new SystemTextJsonSerializer([]));
     }
 
-    private sealed class TestHttpService(IHttpClientFactory httpClientFactory)
-        : HttpService(httpClientFactory, [])
+    private sealed class TestHttpService(
+        IHttpClientFactory httpClientFactory,
+        IJsonSerializer jsonSerializer)
+        : HttpService(httpClientFactory, jsonSerializer)
     {
         public Task<string> GetAsync(string request, CancellationToken cancellationToken)
             => GetRequestAsync<string>(request, cancellationToken);
+
+        public Task<TResponse> PostAsync<TResponse>(
+            string request,
+            object content,
+            CancellationToken cancellationToken)
+            => PostRequestAsync<TResponse>(request, cancellationToken, content);
     }
 
     private sealed class FixedHttpClientFactory(HttpClient client) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => client;
     }
+
+    private sealed record RequestPayload(string Name);
+
+    private sealed record ResponsePayload(int Value);
 
     private sealed class TrackingHttpMessageHandler(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
