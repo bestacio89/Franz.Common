@@ -1,17 +1,18 @@
 # Impact-Driven CI Validation
 
-## Purpose
+## 1. Purpose and operating model
 
-The dependency-validation workflow uses the evaluated MSBuild dependency graph to select the smallest complete test-suite scope affected by a pull request. Selective execution is permitted only after a dedicated impact-planning job has successfully produced and published a validated plan.
+The dependency-validation workflow uses an evaluated MSBuild dependency graph to select the smallest complete test-suite scope affected by a pull request.
 
-The planner is an execution prerequisite, not a reporting step. It is the mandatory first job in the dependency-validation DAG and the sole prerequisite for downstream validation fan-out. Planning determines *what* must execute; it does not wait for global build and quality work to finish before releasing the selected suites.
+The impact plan is an execution contract. It is generated before package test and Native AOT fan-out, published as an immutable artifact, and consumed by every downstream validation job. A successful planner result is mandatory; a failed or missing plan blocks execution.
 
-## Execution topology
+The system optimizes validation scope, not quality requirements. Selective execution must never weaken repository-wide build, package, security, architecture, ownership, or evidence gates.
+
+## 2. Validation topology
 
 ```mermaid
 flowchart TD
     TRIGGER["Pull request / mainline push / manual run"] --> PLAN["Impact planner"]
-
     PLAN -->|validated plan| GLOBAL["Global quality gates"]
     PLAN -->|run_database| DB["Database provider suite"]
     PLAN -->|run_messaging| MSG["Messaging and Saga suite"]
@@ -19,7 +20,6 @@ flowchart TD
     PLAN -->|run_integration| INT["Cross-cutting integration suite"]
     PLAN -->|run_http| HTTP["HTTP component and integration suite"]
     PLAN -->|run_quality| AOT["Native AOT matrix"]
-
     GLOBAL --> REPORT["Evidence aggregator"]
     DB --> REPORT
     MSG --> REPORT
@@ -27,78 +27,135 @@ flowchart TD
     INT --> REPORT
     HTTP --> REPORT
     AOT --> REPORT
-
-    PLAN -.->|plan artifact and job result| REPORT
+    PLAN -.->|immutable plan and job result| REPORT
 ```
 
-### Why the graph is structured this way
+### Topology invariants
 
-- **Planning precedes execution:** the evaluated dependency graph and impact resolver must finish before any package test or Native AOT work becomes eligible. This prevents uncontrolled test execution before the affected scope is known.
-- **The planner is the only fan-out gate:** each selected suite and the Native AOT matrix depends directly on `impact-plan`. A suite does not depend on `quality-gates`; otherwise a slow or unrelated global build would serialize the test fan-out and defeat the planner's orchestration role.
-- **Global quality remains mandatory and parallel:** build, pack, package-consumer checks, NuGet auditing and architecture validation start after planning, independently of selected suites. Selective test execution never suppresses these repository-wide quality controls.
-- **Selection is explicit:** suite outputs determine which suite jobs run. Native AOT is controlled by the quality-suite selection. Full-validation modes select every configured suite.
-- **Aggregation is the convergence point:** the report waits for the planner, global gates and every suite/AOT job. It compares intended selection with observed execution and evidence; it does not control when execution begins.
+- The impact planner is the first job in the dependency-validation DAG.
+- Every validation job depends directly on a successful planner result.
+- Package suites and Native AOT execute in parallel with global quality gates; they do not wait for the global build.
+- The evidence aggregator waits for all execution jobs and compares intended selection with observed execution.
+- No downstream job infers a full run from missing outputs. Missing plan data blocks execution.
+- Full validation remains mandatory for mainline pushes and manual full-validation runs.
 
-## Workflow phases
+## 3. Change classification and execution policy
 
-1. **Impact planning**
-   - Check out the repository with complete Git history.
-   - Install the pinned .NET SDK.
-   - Validate test-suite ownership and run the impact-tooling unit tests.
-   - Restore the solution and in-repository projects outside the solution that participate in graph ownership.
-   - Evaluate and validate the MSBuild dependency graph, including project references, analyzer edges, source/import ownership and direct/transitive NuGet package dependencies.
-   - Resolve the pull-request diff against the evaluated graph, map affected test projects to the suite manifest, and publish the immutable `impact-plan` artifact and job outputs.
-   - Restore is permitted to obtain MSBuild assets; this phase must not build package outputs or execute package test suites.
+The resolver classifies changes by their architectural responsibility. A path is never treated as harmless merely because it is outside a project directory.
 
-2. **Parallel fan-out after successful planning**
-   - **Global quality gates:** build and pack the solution, validate package contents and package consumers, run mandatory architecture validation, and enforce NuGet security auditing.
-   - **Impact-selected suites:** database, messaging, core, integration and HTTP jobs run only when selected by the planner or when full validation is required.
-   - **Native AOT:** the matrix runs only when the quality suite is selected, or when full validation is required.
-   - Every execution job depends directly on a successful planner result. Planner failure, cancellation or missing outputs blocks execution; it never triggers an unplanned full run.
+| Change class | Resolver action | Validation scope |
+|---|---|---|
+| Source, project, analyzer, imported build input, or project-owned resource | Resolve owner and reverse dependency closure | Owning and dependent test suites |
+| Central package catalog | Compare package identities across base and head; resolve direct consumers from both revisions | Suites in the consumer dependency closure |
+| `scripts/test-suites.json` | Compare semantic suite definitions and ownership | Every changed suite; ownership validation remains mandatory |
+| `Franz.Common.slnx` project membership | Compare project identities across base and head | Added/removed project dependency closure |
+| CI implementation, workflow orchestration, graph extraction, resolver, report logic, or global build policy | Require full validation | Every configured suite and Native AOT |
+| Unknown, ambiguous, incomplete, or unresolvable ownership | Fail closed to full validation | Every configured suite and Native AOT |
 
-3. **Evidence aggregation**
-   - The aggregator waits for the planner, global quality gates, suite jobs and Native AOT matrix.
-   - It compares the published plan with observed job conclusions and suite summary artifacts.
-   - Selected suites require complete passing evidence. Missing evidence is `Not evaluated`, never `Passed`.
-   - Unselected suites in selective mode are recorded as intentionally `Skipped`.
-   - If planning fails, the workflow emits a failure report stating that downstream validation was blocked.
+### 3.1 Test-suite ownership manifest
 
-## Execution modes
+The suite manifest is configuration data, not CI implementation code. A semantic change to a suite's project ownership or execution configuration selects that suite rather than automatically selecting the entire matrix.
 
-| Trigger | Required execution |
-|---|---|
-| Pull request to `develop` or `main` | Resolve changed files and execute the selected dependency closure. Unsafe or unknown changes fall back to all suites. |
-| Push to `develop` or `main` | Full validation. |
-| Manual `workflow_dispatch` | Full validation. |
+- The resolver compares base and head suite definitions, not merely the changed file path.
+- A changed suite executes all projects assigned to that suite in the current manifest.
+- The normal suite-ownership validator still checks global ownership consistency.
+- A suite removed or renamed without an executable current target requires full fallback.
+- A manifest schema-version change requires full fallback.
+- A manifest file change with no identifiable semantic suite delta requires full fallback.
+- Malformed JSON or invalid ownership metadata blocks planning; it must never be interpreted as a successful selective plan.
 
-The resolver must fail closed for unknown ownership, incomplete graph/package data, global build or CI policy changes, incomplete suite ownership, missing package consumers, or an empty/unresolvable diff. Full fallback is represented explicitly in the plan.
+### 3.2 Solution membership
 
-## Dependency and test ownership
+The project graph is extracted from evaluated MSBuild projects, while the solution file defines explicit solution membership. These are related but distinct inputs.
+
+- The resolver compares the `Project Path` entries in the base and head solution documents.
+- Added and removed project identities are mapped to the current evaluated graph.
+- A project identity that cannot be resolved triggers full fallback.
+- A solution-file edit without a resolvable membership delta triggers full fallback.
+- Solution folders and display organization do not create dependency edges.
+
+### 3.3 Rename-aware path ownership
+
+Git rename metadata is part of impact evidence and must not be discarded.
+
+- The resolver uses NUL-delimited, rename-aware Git diff output.
+- Renamed project files establish old-to-new project-directory mappings.
+- New paths are resolved against the current evaluated graph.
+- Deleted companion paths under a recognized old project directory are normalized to the new directory before ownership resolution.
+- Conflicting directory mappings are rejected.
+- A rename that cannot be mapped safely remains an unknown ownership case and requires full fallback.
+
+This policy avoids treating the deleted side of a recognized directory move as an unrelated unowned path.
+
+### 3.4 Global governance changes
+
+Changes to CI implementation or global build policy require full validation. This includes workflow definitions and executable tooling under `.github/` and `scripts/`, except the suite manifest's explicit semantic-delta policy above.
+
+The exception is intentionally narrow. It does not apply to resolver code, graph extraction, test tooling, workflow topology tests, report generation, or other executable CI behavior.
+
+## 4. Dependency and test ownership
 
 - `scripts/project_graph.py` is the authoritative evaluated project/package graph extractor.
-- `scripts/impact_resolver.py` maps changed files and central package changes to the reverse dependency closure and suite selection.
-- `scripts/test-suites.json` remains the authoritative ownership manifest for test projects and suite execution configuration. It is not a dependency graph.
-- `scripts/run-test-suite.py` executes the named suites and validates ownership; the impact resolver selects suites, not ad-hoc project lists.
-- Specialized benchmark and load-test workflows retain their own scopes and triggers.
+- `scripts/impact_resolver.py` maps changed paths and governance deltas to project seeds, reverse dependency closure, and suite selection.
+- `scripts/test-suites.json` is the authoritative test-project ownership and execution-configuration manifest.
+- `scripts/run-test-suite.py` validates ownership and executes named suites; the resolver does not construct ad-hoc test-project lists.
+- Direct central package consumers are read from evaluated restore metadata and reconciled with base-revision project declarations.
+- Specialized benchmark and load-test workflows retain their own execution boundaries.
 
-## Required invariants
+## 5. Execution modes
 
-1. The planner is the first job in the dependency-validation DAG.
-2. Every package test job and the Native AOT matrix has a direct dependency on the planner and requires its successful result.
-3. Suite and Native AOT jobs must not depend on global quality gates; global gates and selected execution fan out in parallel after planning.
-4. No downstream job infers a full run from missing outputs. Missing outputs or planner failure block execution.
-5. Build, package, security-audit and architecture gates remain mandatory.
-6. Mainline pushes and manual full runs execute every configured suite.
-7. Selected suite evidence must be complete and passing; missing, skipped, cancelled or failed evidence cannot satisfy selected coverage.
-8. Full fallback is mandatory whenever the resolver cannot prove a safe selective scope.
-9. The workflow report records both intended selection and observed execution state.
+| Trigger or condition | Required execution |
+|---|---|
+| Pull request with fully resolved project impact | Selective dependency closure |
+| Pull request changing one or more suite definitions | Changed suite or suites, plus mandatory ownership validation |
+| Pull request changing solution project membership | Added/removed project dependency closure |
+| Pull request changing CI implementation or global build policy | Full validation |
+| Pull request with unknown, ambiguous, incomplete, or unsafe ownership | Full fallback |
+| Push to `develop` or `main` | Full validation |
+| Manual `workflow_dispatch` | Full validation |
 
-## Change and review requirements
+Full fallback is an explicit planner outcome. Planner failure is not a fallback: it blocks all downstream validation jobs.
 
-Changes to the project graph extractor, resolver, suite manifest, workflow dependencies, job conditions or report schema are CI-governance changes. They require:
-- unit tests for graph/resolver/report behavior;
-- workflow-topology regression tests proving the planner gates all execution jobs and suite jobs do not wait for global quality gates;
-- a full-validation run on the PR that changes the orchestration contract;
-- a subsequent narrow source-only or package-only PR to observe a real selective run.
+## 6. Evidence and reporting requirements
 
-Do not weaken security auditing, architecture gates, suite ownership validation or evidence requirements to improve CI duration.
+- The planner publishes the exact changed paths, project seeds, affected project closure, selected test projects, selected suites, and fallback reasons.
+- Every selected suite must produce attempt-scoped evidence for the current workflow attempt.
+- The workflow conclusion is authoritative for whether a suite executed; stale artifacts cannot override a failed, cancelled, or skipped job.
+- Missing evidence is `Not evaluated`, never `Passed`.
+- Selected-suite coverage must be complete and passing.
+- Unselected suites in selective mode are recorded as intentionally skipped.
+- Full-matrix coverage is reported separately from selected-suite coverage.
+- The evidence aggregator fails when selected validation evidence is incomplete or unsuccessful.
+
+## 7. Mandatory quality gates
+
+Selective execution does not suppress:
+
+- solution build and package creation;
+- package-content and package-consumer validation;
+- NuGet security auditing and vulnerability enforcement;
+- architecture-policy tests;
+- test-suite ownership validation;
+- impact-planning unit tests;
+- Native AOT validation when the quality suite is selected or full validation is required.
+
+## 8. Change control and regression requirements
+
+Changes to the project graph extractor, resolver, suite manifest, workflow dependencies, job conditions, or evidence schema are CI-governance changes.
+
+Every such change must include:
+
+1. Unit tests for parsing, ownership, dependency closure, suite selection, and fallback behavior affected by the change.
+2. Workflow-topology tests proving planner gating, parallel fan-out, and evidence aggregation invariants.
+3. A full-validation run on the pull request that changes the orchestration contract.
+4. A subsequent narrow source-only or package-only pull request demonstrating the intended selective execution behavior.
+
+The following conditions are non-negotiable:
+
+- Never suppress a global security, architecture, build, or ownership gate to reduce CI duration.
+- Never convert missing or ambiguous evidence into a selective success.
+- Never infer ownership from a broad path prefix when multiple project owners are possible.
+- Never let suite-manifest changes silently remove test projects from validation.
+- Never treat a green planner as proof that downstream test evidence passed.
+
+The optimization target is the smallest *provably complete* validation scope. Correctness takes precedence over execution time.

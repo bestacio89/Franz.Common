@@ -28,6 +28,8 @@ GLOBAL_PREFIXES = (
     ".github/",
     "scripts/",
 )
+SUITE_MANIFEST_PATH = "scripts/test-suites.json"
+SOLUTION_PATH = "Franz.Common.slnx"
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -38,9 +40,98 @@ def load_json(path: Path) -> dict[str, Any]:
     return value
 
 
-def changed_files(base_ref: str, head_ref: str) -> list[str]:
+def parse_name_status_diff(output: str) -> list[dict[str, str]]:
+    """Parse Git's NUL-delimited --name-status output without losing rename pairs."""
+    tokens = output.split("\0")
+    changes: list[dict[str, str]] = []
+    index = 0
+
+    while index < len(tokens):
+        status = tokens[index]
+        index += 1
+        if not status:
+            continue
+
+        if status.startswith(("R", "C")):
+            if index + 1 >= len(tokens):
+                raise ValueError(f"Malformed Git rename/copy record: {status!r}")
+            previous_path, path = tokens[index:index + 2]
+            index += 2
+            changes.append({
+                "status": status,
+                "path": path.replace("\\", "/"),
+                "previousPath": previous_path.replace("\\", "/"),
+            })
+            continue
+
+        if index >= len(tokens):
+            raise ValueError(f"Malformed Git change record: {status!r}")
+        path = tokens[index]
+        index += 1
+        changes.append({
+            "status": status,
+            "path": path.replace("\\", "/"),
+        })
+
+    return changes
+
+
+def directory_renames_from_changes(
+    changes: list[dict[str, str]],
+) -> dict[str, str]:
+    """Derive directory moves from renamed project files, rejecting conflicting mappings."""
+    renames: dict[str, str] = {}
+    for change in changes:
+        if not change["status"].startswith("R"):
+            continue
+
+        previous_path = change.get("previousPath", "")
+        path = change["path"]
+        if not previous_path.casefold().endswith(".csproj") or not path.casefold().endswith(".csproj"):
+            continue
+
+        previous_directory = Path(previous_path).parent.as_posix()
+        directory = Path(path).parent.as_posix()
+        if previous_directory == directory:
+            continue
+
+        existing = renames.get(previous_directory)
+        if existing is not None and existing != directory:
+            raise ValueError(
+                f"Conflicting project-directory rename mappings for "
+                f"{previous_directory}: {existing} and {directory}."
+            )
+        renames[previous_directory] = directory
+
+    return renames
+
+
+def normalize_renamed_path(
+    path: str,
+    directory_renames: dict[str, str] | None = None,
+) -> str:
+    """Map paths from renamed project directories to their current repository location."""
+    for previous_directory, directory in sorted(
+        (directory_renames or {}).items(),
+        key=lambda item: len(item[0]),
+        reverse=True,
+    ):
+        if path == previous_directory:
+            return directory
+        if path.startswith(f"{previous_directory}/"):
+            return f"{directory}{path[len(previous_directory):]}"
+    return path
+
+
+def changed_file_changes(
+    base_ref: str,
+    head_ref: str,
+) -> tuple[list[str], dict[str, str], list[dict[str, str]]]:
     result = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", f"{base_ref}...{head_ref}"],
+        [
+            "git", "diff", "--name-status", "-z", "--find-renames=50%",
+            f"{base_ref}...{head_ref}",
+        ],
         cwd=ROOT,
         check=False,
         capture_output=True,
@@ -51,7 +142,108 @@ def changed_files(base_ref: str, head_ref: str) -> list[str]:
         raise RuntimeError(
             "Unable to calculate the PR diff: " + (result.stderr or result.stdout).strip()
         )
-    return sorted({line.strip().replace("\\", "/") for line in result.stdout.splitlines() if line.strip()})
+
+    changes = parse_name_status_diff(result.stdout)
+    directory_renames = directory_renames_from_changes(changes)
+    paths: set[str] = set()
+
+    for change in changes:
+        status = change["status"]
+        if status.startswith("R"):
+            paths.add(change["path"])
+        elif status == "D":
+            paths.add(normalize_renamed_path(change["path"], directory_renames))
+        else:
+            paths.add(change["path"])
+
+    return sorted(paths), directory_renames, changes
+
+
+def changed_files(base_ref: str, head_ref: str) -> list[str]:
+    """Compatibility wrapper returning normalized changed paths."""
+    paths, _, _ = changed_file_changes(base_ref, head_ref)
+    return paths
+
+
+def suite_manifest_delta(
+    before: dict[str, Any],
+    after: dict[str, Any],
+) -> tuple[list[str], list[str], bool]:
+    """Return changed suites, removed suites, and whether the manifest schema changed."""
+    before_suites = before.get("suites")
+    after_suites = after.get("suites")
+    if not isinstance(before_suites, dict) or not isinstance(after_suites, dict):
+        raise ValueError("Both test-suite manifests must contain a suites object.")
+
+    removed = sorted(set(before_suites) - set(after_suites))
+    changed = sorted(
+        name
+        for name in set(before_suites) | set(after_suites)
+        if before_suites.get(name) != after_suites.get(name)
+    )
+    schema_changed = before.get("version") != after.get("version")
+    return changed, removed, schema_changed
+
+
+def solution_project_paths(content: str) -> set[str]:
+    """Read explicit project membership from a .slnx document."""
+    if not content.strip():
+        return set()
+    try:
+        root = ET.fromstring(content)
+    except ET.ParseError as error:
+        raise ValueError(f"Unable to parse {SOLUTION_PATH}: {error}") from error
+
+    return {
+        item.attrib["Path"].replace("\\", "/")
+        for item in root.iter()
+        if item.tag.split("}")[-1] == "Project" and item.attrib.get("Path")
+    }
+
+
+def solution_membership_delta(
+    before: str,
+    after: str,
+) -> list[str]:
+    """Return added and removed solution project identities."""
+    return sorted(solution_project_paths(before) ^ solution_project_paths(after))
+
+
+def revision_file(revision: str, path: str) -> str:
+    result = subprocess.run(
+        ["git", "show", f"{revision}:{path}"],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"Unable to read {path} at revision {revision}: "
+            + (result.stderr or result.stdout).strip()
+        )
+    return result.stdout
+
+
+def changed_suite_manifest(
+    base_ref: str,
+    head_ref: str,
+) -> tuple[list[str], list[str], bool]:
+    before = json.loads(revision_file(base_ref, SUITE_MANIFEST_PATH))
+    after = json.loads(revision_file(head_ref, SUITE_MANIFEST_PATH))
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        raise ValueError("Test-suite manifests must contain JSON objects.")
+    return suite_manifest_delta(before, after)
+
+
+def changed_solution_membership(
+    base_ref: str,
+    head_ref: str,
+) -> list[str]:
+    before = revision_file(base_ref, SOLUTION_PATH)
+    after = revision_file(head_ref, SOLUTION_PATH)
+    return solution_membership_delta(before, after)
 
 
 def _parse_package_versions(xml_content: str) -> dict[str, tuple[str, str]]:
@@ -206,6 +398,11 @@ def resolve_impact(
     central_package_ids: list[str] | None = None,
     force_full: bool = False,
     base_package_owners: dict[str, set[str]] | None = None,
+    changed_suites: list[str] | None = None,
+    removed_suites: list[str] | None = None,
+    suite_schema_changed: bool = False,
+    solution_projects: list[str] | None = None,
+    directory_renames: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     projects = graph.get("projects")
     edges = graph.get("edges")
@@ -235,19 +432,60 @@ def resolve_impact(
         fallback_reasons.append("The PR diff contains no changed files.")
 
     package_ids = {package_id.casefold() for package_id in (central_package_ids or [])}
+    changed_suite_names = set(changed_suites or [])
+    removed_suite_names = set(removed_suites or [])
+    forced_suite_projects: set[str] = set()
+    if suite_schema_changed:
+        fallback_reasons.append("Test-suite manifest schema changed; full validation is required.")
+    if removed_suite_names:
+        fallback_reasons.append(
+            "Test suites were removed or renamed and cannot be safely executed: "
+            + ", ".join(sorted(removed_suite_names))
+        )
+
     if "Directory.Packages.props" in normalized_files and not package_ids:
         fallback_reasons.append(
             "Directory.Packages.props changed but no changed package identities were resolved."
         )
 
-    for path in normalized_files:
+    for original_path in normalized_files:
+        path = normalize_renamed_path(original_path, directory_renames)
+
+        if path == SUITE_MANIFEST_PATH:
+            if not changed_suite_names and not removed_suite_names and not suite_schema_changed:
+                fallback_reasons.append(
+                    "Test-suite manifest changed without an identifiable suite-level delta."
+                )
+            continue
+
+        if path == SOLUTION_PATH:
+            if solution_projects is None or not solution_projects:
+                fallback_reasons.append(
+                    "Solution changed without a resolvable project-membership delta."
+                )
+                continue
+            for solution_project in solution_projects:
+                normalized_project = normalize_renamed_path(
+                    solution_project, directory_renames
+                )
+                if normalized_project not in project_ids:
+                    fallback_reasons.append(
+                        "Solution membership references a project without an evaluated "
+                        f"identity: {solution_project}"
+                    )
+                else:
+                    seeds.add(normalized_project)
+            continue
+
         if path in GLOBAL_INPUTS:
             if path == "Directory.Packages.props" and package_ids:
                 continue
             fallback_reasons.append(f"Global build or dependency policy changed: {path}")
             continue
         if any(path.startswith(prefix) for prefix in GLOBAL_PREFIXES):
-            fallback_reasons.append(f"CI tooling or workflow changed: {path}")
+            fallback_reasons.append(
+                f"CI implementation or orchestration policy changed: {path}"
+            )
             continue
         if path == "Directory.Packages.props":
             continue
@@ -276,6 +514,33 @@ def resolve_impact(
             continue
 
         fallback_reasons.append(f"Changed path has no evaluated project owner: {path}")
+
+    for suite_name in sorted(changed_suite_names):
+        suite = suites.get(suite_name)
+        if not isinstance(suite, dict):
+            fallback_reasons.append(
+                f"Changed test suite is not present in the current manifest: {suite_name}"
+            )
+            continue
+
+        suite_projects = [
+            *suite.get("projects", []),
+            *suite.get("isolatedProjects", []),
+        ]
+        if not suite_projects:
+            fallback_reasons.append(
+                f"Changed test suite has no executable project ownership: {suite_name}"
+            )
+            continue
+
+        missing_projects = sorted(set(suite_projects) - project_ids)
+        if missing_projects:
+            fallback_reasons.append(
+                f"Changed test suite references projects absent from the evaluated graph: "
+                f"{suite_name} ({', '.join(missing_projects)})"
+            )
+            continue
+        forced_suite_projects.update(suite_projects)
 
     if package_ids:
         package_owners: dict[str, set[str]] = {}
@@ -319,7 +584,8 @@ def resolve_impact(
         selected_suites = sorted(suites)
         mode = "full-fallback"
     else:
-        affected = reverse_dependency_closure(seeds, edges)
+        affected = reverse_dependency_closure(seeds, edges) if seeds else set()
+        affected.update(forced_suite_projects)
         selected_projects = sorted(affected)
         manifest_owners: dict[str, str] = {}
         for suite_name, suite in suites.items():
@@ -345,9 +611,10 @@ def resolve_impact(
             selected_suites = sorted(suites)
             mode = "full-fallback"
         else:
-            selected_suites = sorted({
-                manifest_owners[project] for project in selected_test_projects
-            })
+            selected_suites = sorted(
+                {manifest_owners[project] for project in selected_test_projects}
+                | changed_suite_names
+            )
             mode = "selective-candidate"
 
     suite_plan: dict[str, Any] = {}
@@ -369,6 +636,10 @@ def resolve_impact(
         "fallbackReasons": sorted(set(fallback_reasons)),
         "changedFiles": normalized_files,
         "changedCentralPackages": sorted(central_package_ids or []),
+        "changedSuites": sorted(changed_suite_names),
+        "removedSuites": sorted(removed_suite_names),
+        "changedSolutionProjects": sorted(solution_projects or []),
+        "directoryRenames": dict(sorted((directory_renames or {}).items())),
         "seedProjects": sorted(seeds),
         "affectedProjects": selected_projects,
         "selectedTestProjects": selected_test_projects,
@@ -428,10 +699,20 @@ def main() -> int:
         else:
             if not args.base_ref or not args.head_ref:
                 raise ValueError("--base-ref and --head-ref are required unless --full-validation is set.")
-            files = changed_files(args.base_ref, args.head_ref)
+            files, directory_renames, _ = changed_file_changes(
+                args.base_ref, args.head_ref
+            )
             package_ids = (
                 changed_central_package_ids(args.base_ref, args.head_ref)
                 if "Directory.Packages.props" in files else []
+            )
+            changed_suites, removed_suites, suite_schema_changed = (
+                changed_suite_manifest(args.base_ref, args.head_ref)
+                if SUITE_MANIFEST_PATH in files else ([], [], False)
+            )
+            solution_projects = (
+                changed_solution_membership(args.base_ref, args.head_ref)
+                if SOLUTION_PATH in files else None
             )
             base_package_owners = (
                 direct_package_consumers_from_revision(
@@ -443,6 +724,11 @@ def main() -> int:
             )
         if args.full_validation:
             base_package_owners = {}
+            changed_suites = []
+            removed_suites = []
+            suite_schema_changed = False
+            solution_projects = None
+            directory_renames = {}
         plan = resolve_impact(
             graph,
             manifest,
@@ -450,6 +736,11 @@ def main() -> int:
             package_ids,
             force_full=args.full_validation,
             base_package_owners=base_package_owners,
+            changed_suites=changed_suites,
+            removed_suites=removed_suites,
+            suite_schema_changed=suite_schema_changed,
+            solution_projects=solution_projects,
+            directory_renames=directory_renames,
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(plan, indent=2, sort_keys=True) + "\n", encoding="utf-8")
