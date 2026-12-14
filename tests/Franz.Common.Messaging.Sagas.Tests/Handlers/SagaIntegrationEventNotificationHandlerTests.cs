@@ -9,9 +9,10 @@ using Franz.Common.Messaging;
 using Franz.Common.Messaging.Contexting;
 using Franz.Common.Messaging.Exceptions;
 using Franz.Common.Messaging.Messages;
-using Franz.Common.Messaging.Hosting;
+using Franz.Common.Messaging.Hosting.Mediator;
 using Franz.Common.Messaging.Hosting.Delegating;
 using Franz.Common.Messaging.Headers;
+using Franz.Common.Messaging.Manifest;
 using Franz.Common.Messaging.Sagas.Abstractions;
 using Franz.Common.Messaging.Sagas.Configuration;
 using Franz.Common.Messaging.Sagas.Core;
@@ -19,16 +20,53 @@ using Franz.Common.Messaging.Sagas.Persistence;
 using Franz.Common.Messaging.Sagas.Persistence.Memory;
 using Franz.Common.Messaging.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Franz.Common.Serialization;
+using System.Text.Json.Serialization;
 using Xunit;
 
 namespace Franz.Common.Messaging.Sagas.Tests.Handlers;
 
 public sealed class SagaIntegrationEventNotificationHandlerTests
 {
+  private static readonly IJsonSerializer Serializer =
+      new SystemTextJsonSerializer(
+          Array.Empty<JsonConverter>(),
+          SagaMessagingJsonContext.Default);
+
   static SagaIntegrationEventNotificationHandlerTests()
   {
     // Mirrors the generated module registration for this test-owned event contract.
     GeneratedMediatorInvokerRegistry.RegisterNotification<StartedEvent>();
+  }
+
+  [Fact]
+  public void AddSaga_RegistersMessageTypesInOwningManifest_WithoutReplacingExistingEntries()
+  {
+    var assembly = typeof(StartedEvent).Assembly;
+    var existing = MessagingManifestRegistry.Get(assembly);
+    var destination = typeof(ManifestDestinationMarker);
+    var subscription = typeof(ManifestSubscriptionMarker);
+    var knownType = typeof(ManifestKnownTypeMarker);
+
+    MessagingManifestRegistry.Register(
+        assembly,
+        new MessagingManifest(
+            existing.Destinations.Append(destination),
+            existing.Subscriptions.Append(subscription),
+            existing.KnownTypes.Append(knownType)));
+
+    var services = new ServiceCollection();
+    services
+        .AddFranzSagas(options => options.Persistence = "Memory")
+        .AddSaga<StartedEventSaga>();
+
+    var actual = MessagingManifestRegistry.Get(assembly);
+
+    actual.Destinations.Should().Contain(destination);
+    actual.Subscriptions.Should().Contain(subscription)
+        .And.Contain(typeof(StartedEvent));
+    actual.KnownTypes.Should().Contain(knownType)
+        .And.Contain(typeof(StartedEvent));
   }
 
   [Fact]
@@ -57,7 +95,8 @@ public sealed class SagaIntegrationEventNotificationHandlerTests
     var dispatcher = new FranzDispatcher(scope.ServiceProvider);
     var executer = new MessagingStrategyExecuter(
         Array.Empty<IAsyncMessageActionFilter>(),
-        dispatcher);
+        dispatcher,
+        Serializer);
 
     var act = () => executer.ExecuteAsync(message);
 
@@ -90,7 +129,8 @@ public sealed class SagaIntegrationEventNotificationHandlerTests
     var dispatcher = new FranzDispatcher(scope.ServiceProvider);
     var executer = new MessagingStrategyExecuter(
         Array.Empty<IAsyncMessageActionFilter>(),
-        dispatcher);
+        dispatcher,
+        Serializer);
 
     var act = () => executer.ExecuteAsync(message);
 
@@ -127,7 +167,8 @@ public sealed class SagaIntegrationEventNotificationHandlerTests
     var dispatcher = new FranzDispatcher(scope.ServiceProvider);
     var executer = new MessagingStrategyExecuter(
         Array.Empty<IAsyncMessageActionFilter>(),
-        dispatcher);
+        dispatcher,
+        Serializer);
 
     var act = () => executer.ExecuteAsync(message);
 
@@ -171,7 +212,8 @@ public sealed class SagaIntegrationEventNotificationHandlerTests
 
     var executer = new MessagingStrategyExecuter(
         Array.Empty<IAsyncMessageActionFilter>(),
-        dispatcher);
+        dispatcher,
+        Serializer);
 
     (await executer.CanExecuteAsync(message)).Should().BeTrue();
     await executer.ExecuteAsync(message);
@@ -191,6 +233,10 @@ public sealed class SagaIntegrationEventNotificationHandlerTests
   }
 
   public sealed record StartedEvent : IIntegrationEvent;
+
+  private sealed class ManifestDestinationMarker { }
+  private sealed class ManifestSubscriptionMarker { }
+  private sealed class ManifestKnownTypeMarker { }
 
   public sealed class StartedEventSaga : SagaBase<StartedEventSagaState>, IStartWith<StartedEvent>
   {
@@ -244,4 +290,9 @@ public sealed class SagaIntegrationEventNotificationHandlerTests
         where TIntegrationEvent : IIntegrationEvent
         => ValueTask.CompletedTask;
   }
+}
+
+[JsonSerializable(typeof(SagaIntegrationEventNotificationHandlerTests.StartedEvent))]
+internal partial class SagaMessagingJsonContext : JsonSerializerContext
+{
 }

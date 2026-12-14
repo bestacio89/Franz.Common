@@ -20,6 +20,7 @@
       "parallelism": 2,
       "projects": [
         "tests/Franz.Common.Messaging.Hosting.Kafka.Tests/Franz.Common.Messaging.Hosting.Kafka.Tests.csproj",
+        "tests/Franz.Common.Messaging.Hosting.Mediator.Tests/Franz.Common.Messaging.Hosting.Mediator.Tests.csproj",
         "tests/Franz.Common.Messaging.Hosting.RabbitMQ.Tests/Franz.Common.Messaging.Hosting.RabbitMQ.Tests.csproj",
         "tests/Franz.Common.Messaging.Kafka.Tests/Franz.Common.Messaging.Kafka.Tests.csproj",
         "tests/Franz.Common.Messaging.RabbitMQ.Tests/Franz.Common.Messaging.RabbitMQ.Tests.csproj",
