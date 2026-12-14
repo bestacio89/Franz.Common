@@ -1,8 +1,11 @@
 using System.Net;
+using FluentAssertions;
 using Franz.Common.Http.Extensions;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -11,6 +14,29 @@ namespace Franz.Common.MultiTenancy.Tests.Http;
 
 public sealed class HttpBoundaryConfigurationTests
 {
+    [Fact]
+    public void AddFranzHttp_UsesSystemTextJsonMvcFormatters()
+    {
+        var services = new ServiceCollection();
+
+        services.AddFranzHttp();
+
+        using var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<IOptions<MvcOptions>>().Value;
+
+        options.InputFormatters.Should()
+            .Contain(formatter => formatter is SystemTextJsonInputFormatter)
+            .And.NotContain(formatter =>
+                formatter.GetType().FullName != null &&
+                formatter.GetType().FullName.Contains("Newtonsoft", StringComparison.Ordinal));
+
+        options.OutputFormatters.Should()
+            .Contain(formatter => formatter is SystemTextJsonOutputFormatter)
+            .And.NotContain(formatter =>
+                formatter.GetType().FullName != null &&
+                formatter.GetType().FullName.Contains("Newtonsoft", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void AddDefaultCors_DoesNotAllowCrossOriginRequestsWhenNoOriginsAreConfigured()
     {
