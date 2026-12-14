@@ -36,6 +36,7 @@ public sealed class MessagingStrategyExecuterTests
               typeof(ManifestOnlyCommand)
             }));
   }
+
   [Fact]
   public async Task ExecuteAsync_DispatchesCommandThroughFranzDispatcher()
   {
@@ -133,7 +134,7 @@ public sealed class MessagingStrategyExecuterTests
   {
     var dispatcher = new Mock<IDispatcher>(MockBehavior.Strict);
     var executor = CreateExecutor(dispatcher.Object);
-    var message = CreateMessage<UnregisteredCommand>("{\"value\":\"missing-metadata\"}");
+    var message = CreateMessage<ManifestOnlyCommand>("{\"value\":\"missing-metadata\"}");
 
     var act = () => executor.ExecuteAsync(message);
 
