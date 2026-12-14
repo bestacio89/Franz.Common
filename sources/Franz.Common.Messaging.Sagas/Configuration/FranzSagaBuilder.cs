@@ -1,6 +1,7 @@
 #nullable enable
 
 using Franz.Common.Messaging;
+using Franz.Common.Messaging.Manifest;
 using Franz.Common.Messaging.Sagas.Abstractions;
 using Franz.Common.Messaging.Sagas.Core;
 using Franz.Common.Messaging.Sagas.Logging;
@@ -56,6 +57,8 @@ public sealed class FranzSagaBuilder
       var handlerType = typeof(SagaIntegrationEventNotificationHandler<>).MakeGenericType(messageType);
       _services.TryAddEnumerable(ServiceDescriptor.Scoped(notificationType, handlerType));
     }
+
+    RegisterMessageTypesInManifests(messageTypes);
 
     _sagaTypes.Add(sagaType);
     _services.TryAdd(ServiceDescriptor.Transient(sagaType, sagaType));
@@ -128,6 +131,23 @@ public sealed class FranzSagaBuilder
         SagaMappingValidator.ValidateRegistration(registration);
 
       router.RegisterSaga(type);
+    }
+  }
+
+  private static void RegisterMessageTypesInManifests(IEnumerable<Type> messageTypes)
+  {
+    foreach (var assemblyGroup in messageTypes.GroupBy(static messageType => messageType.Assembly))
+    {
+      var assembly = assemblyGroup.Key;
+      var registeredTypes = assemblyGroup.ToArray();
+      var existing = MessagingManifestRegistry.Get(assembly);
+
+      MessagingManifestRegistry.Register(
+          assembly,
+          new MessagingManifest(
+              existing.Destinations,
+              existing.Subscriptions.Concat(registeredTypes),
+              existing.KnownTypes.Concat(registeredTypes)));
     }
   }
 
