@@ -132,5 +132,15 @@ class WorkflowTopologyTests(unittest.TestCase):
         self.assertIn("--full-validation", self.content)
 
 
+    def test_planner_runs_suite_ownership_and_impact_governance_tests(self) -> None:
+        planner = self.job("impact-plan")
+        self.assertIn("Validate test-suite ownership", planner)
+        self.assertIn("Test impact-planning tooling", planner)
+        self.assertIn(
+            "python3 -m unittest discover -s scripts/tests -p 'test_*.py'",
+            planner,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
