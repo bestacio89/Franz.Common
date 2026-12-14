@@ -328,6 +328,68 @@ class ImpactResolverTests(unittest.TestCase):
                 )
 
 
+    def test_package_local_readme_selects_only_owning_package_dependency_closure(self) -> None:
+        graph, manifest, _, test_projects = self._http_impact_fixture()
+
+        plan = impact_resolver.resolve_impact(
+            graph,
+            manifest,
+            ["sources/Franz.Common.Http.Headers/readme.md"],
+        )
+
+        self.assertEqual("selective-candidate", plan["mode"])
+        self.assertEqual(
+            [
+                "sources/Franz.Common.Http.Headers/Franz.Common.Http.Headers.csproj"
+            ],
+            plan["seedProjects"],
+        )
+        self.assertEqual(["http", "integration"], plan["selectedSuites"])
+        self.assertEqual(
+            sorted([test_projects["http_component"], test_projects["integration"]]),
+            plan["selectedTestProjects"],
+        )
+
+    def test_nested_project_directory_is_more_specific_than_parent_directory(self) -> None:
+        owners = impact_resolver.project_directory_owners(
+            "sources/Franz.Common.Http.Headers/Documentation/readme.md",
+            {
+                "sources/Franz.Common.Http.Headers/Franz.Common.Http.Headers.csproj",
+                "sources/Franz.Common.Http.Headers/Documentation/Documentation.csproj",
+            },
+        )
+
+        self.assertEqual(
+            ["sources/Franz.Common.Http.Headers/Documentation/Documentation.csproj"],
+            owners,
+        )
+
+    def test_ambiguous_project_directory_ownership_falls_back_to_full_validation(self) -> None:
+        graph, manifest, _, _ = self._http_impact_fixture()
+        graph["projects"].append(
+            {
+                "path": (
+                    "sources/Franz.Common.Http.Headers/"
+                    "Franz.Common.Http.Headers.Tools.csproj"
+                )
+            }
+        )
+
+        plan = impact_resolver.resolve_impact(
+            graph,
+            manifest,
+            ["sources/Franz.Common.Http.Headers/readme.md"],
+        )
+
+        self.assertEqual("full-fallback", plan["mode"])
+        self.assertTrue(
+            any(
+                "ambiguous project-directory ownership" in reason
+                for reason in plan["fallbackReasons"]
+            )
+        )
+
+
 
 if __name__ == "__main__":
     unittest.main()

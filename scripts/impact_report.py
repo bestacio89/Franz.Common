@@ -18,6 +18,14 @@ ENV = {
     "integration": "INTEGRATION_JOB_RESULT",
     "http": "HTTP_JOB_RESULT",
 }
+ATTEMPT_ARTIFACTS = {
+    "quality": "quality-gate-reports",
+    "database": "database-test-reports",
+    "messaging": "messaging-test-reports",
+    "core": "core-test-reports",
+    "integration": "integration-test-reports",
+    "http": "http-test-reports",
+}
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -33,6 +41,32 @@ def find_one(root: Path, name: str) -> Path | None:
     if len(matches) > 1:
         raise ValueError(f"Expected at most one {name} under {root}; found {len(matches)}.")
     return matches[0] if matches else None
+
+
+def latest_attempt_artifact(root: Path, suite: str) -> Path | None:
+    """Select the newest artifact for a producer, not an arbitrary duplicate name."""
+    prefix = ATTEMPT_ARTIFACTS[suite] + "-attempt-"
+    matches: list[tuple[int, Path]] = []
+    if not root.exists():
+        return None
+    for candidate in root.iterdir():
+        if not candidate.is_dir() or not candidate.name.startswith(prefix):
+            continue
+        attempt_text = candidate.name.removeprefix(prefix)
+        if not attempt_text.isdecimal() or int(attempt_text) < 1:
+            raise ValueError(f"Malformed attempt-scoped evidence artifact: {candidate.name}")
+        matches.append((int(attempt_text), candidate))
+    if not matches:
+        # Legacy layout remains useful for deterministic unit fixtures and local runs.
+        legacy = root / suite
+        return legacy if legacy.is_dir() else None
+    newest = max(attempt for attempt, _ in matches)
+    selected = [path for attempt, path in matches if attempt == newest]
+    if len(selected) != 1:
+        raise ValueError(
+            f"Ambiguous {suite} evidence: multiple artifacts exist for attempt {newest}."
+        )
+    return selected[0]
 
 
 def job_state(value: str | None) -> str:
@@ -54,19 +88,26 @@ def suite_state(
     workflow = job_state(job)
     if execution_mode == "selective" and not selected and workflow == "Skipped":
         return "Skipped", "Intentionally not executed; excluded by the impact plan."
+
+    # The workflow conclusion is authoritative for whether this producer actually
+    # executed. A stale or retained summary artifact must never override a skipped,
+    # cancelled, or failed job. Selective, unselected skips are handled above.
     if workflow in {"Failed", "Cancelled", "Skipped"}:
-        return workflow, f"Workflow job concluded {job}."
+        return workflow, f"Latest workflow job conclusion was {job}."
 
-    path = find_one(root / name, "summary.json")
+    artifact = latest_attempt_artifact(root, name)
+    if artifact is None:
+        return "Not evaluated", "No suite evidence artifact was produced."
+    path = find_one(artifact, "summary.json")
     if path is None:
-        return "Not evaluated", "No suite summary artifact was produced."
-
+        return "Not evaluated", "Latest attempt artifact contains no suite summary."
     status = str(read_json(path).get("status", "")).casefold()
+    attempt = artifact.name.rsplit("-", 1)[-1]
     if status == "passed":
-        return "Passed", "Suite summary reports passed."
+        return "Passed", f"attempt {attempt} suite summary reports passed."
     if status == "failed":
-        return "Failed", "Suite summary reports failed."
-    return "Not evaluated", "Suite summary has no recognized terminal status."
+        return "Failed", f"attempt {attempt} suite summary reports failed."
+    return "Not evaluated", "Latest attempt suite summary has no recognized terminal status."
 
 
 def quality_state(
@@ -81,16 +122,22 @@ def quality_state(
     if quality in {"Cancelled", "Skipped"}:
         return quality, f"Quality workflow concluded {quality_job}."
 
-    marker = find_one(root / "quality", "quality-validation.json")
+    artifact = latest_attempt_artifact(root, "quality")
+    if artifact is None:
+        if quality == "Failed":
+            return "Failed", "Quality evidence artifact missing after failed job."
+        return "Not evaluated", "No quality evidence artifact was produced."
+    marker = find_one(artifact, "quality-validation.json")
     if marker is None:
         if quality == "Failed":
             return "Failed", "Quality validation marker missing after failed job."
-        return "Not evaluated", "Quality validation marker is missing."
+        return "Not evaluated", "Latest quality attempt contains no validation marker."
     if str(read_json(marker).get("status", "")).casefold() != "passed":
-        return "Failed", "Quality validation marker does not report Passed."
+        return "Failed", "Latest quality validation marker does not report Passed."
     if native != "Passed":
         return "Not evaluated", f"Native AOT matrix state is {native}."
-    return "Passed", "Framework/messaging AOT, architecture tests, and Native AOT matrix passed."
+    attempt = artifact.name.rsplit("-", 1)[-1]
+    return "Passed", f"Quality validation marker passed in attempt {attempt}; Native AOT passed."
 
 
 def coverage(items: dict[str, dict[str, str]], allow_skipped: bool = False) -> str:
@@ -123,17 +170,16 @@ def aggregate(
         raise ValueError("Impact plan selects a suite absent from the manifest.")
 
     selected_set = set(selected)
+    evidence_root = root / "evidence"
+    if not evidence_root.is_dir():
+        evidence_root = root
     states: dict[str, dict[str, str]] = {}
     for name in sorted(suites):
         if name == "quality":
-            state, detail = quality_state(root, jobs.get("quality"), jobs.get("native-aot"))
+            state, detail = quality_state(evidence_root, jobs.get("quality"), jobs.get("native-aot"))
         else:
             state, detail = suite_state(
-                name,
-                root,
-                jobs.get(name),
-                name in selected_set,
-                execution_mode,
+                name, evidence_root, jobs.get(name), name in selected_set, execution_mode
             )
         if state not in STATES:
             raise ValueError(f"Invalid state for {name}: {state}")
@@ -145,10 +191,8 @@ def aggregate(
     }
     selected_coverage = coverage(selected_results)
     full_matrix_coverage = coverage(
-        states,
-        allow_skipped=execution_mode == "selective",
+        states, allow_skipped=execution_mode == "selective"
     )
-
     return {
         "schemaVersion": 1,
         "executionMode": execution_mode,
@@ -184,7 +228,6 @@ def markdown(report: dict[str, Any]) -> str:
             f"| {name} | {'yes' if name in selected else 'no'} | "
             f"{item['status']} | {item['detail']} |"
         )
-
     if report["executionMode"] == "selective":
         lines.extend([
             "",
@@ -192,10 +235,7 @@ def markdown(report: dict[str, Any]) -> str:
             "Skipped; full-matrix coverage is therefore Not evaluated.",
         ])
     else:
-        lines.extend([
-            "",
-            "Full validation was requested. Every configured suite must produce passing evidence.",
-        ])
+        lines.extend(["", "Full validation was requested. Every configured suite must produce passing evidence."])
     lines.extend(["", "Missing evidence is Not evaluated, never Passed."])
     return "\n".join(lines) + "\n"
 
@@ -219,18 +259,13 @@ def main() -> int:
         "native-aot": os.environ.get("NATIVE_AOT_JOB_RESULT"),
         **{name: os.environ.get(variable) for name, variable in ENV.items()},
     }
-
     try:
         report = aggregate(
-            read_json(plan_path),
-            read_json(manifest_path),
-            args.input_root,
-            jobs,
+            read_json(plan_path), read_json(manifest_path), args.input_root, jobs
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(
-            json.dumps(report, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
+            json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         rendered = markdown(report)
         if args.summary_file:
@@ -245,9 +280,7 @@ def main() -> int:
     if report["comparison"]["selectedSuiteCoverage"] != "Passed":
         print("::error::Selected suites did not produce complete passing evidence.")
         return 1
-    if report["executionMode"] != "selective" and (
-        report["comparison"]["fullMatrixCoverage"] != "Passed"
-    ):
+    if report["executionMode"] != "selective" and report["comparison"]["fullMatrixCoverage"] != "Passed":
         print("::error::Full validation did not produce complete passing evidence.")
         return 1
     if report["executionMode"] == "selective":

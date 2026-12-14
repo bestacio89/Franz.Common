@@ -44,6 +44,12 @@ builder.Services.AddHeaderRequiredCapability();
 
 The attribute is an `IActionConstraintFactory`; it resolves `HeaderRequiredActionConstraint` from DI. The package's constraint determines whether the route/action is eligible based on the declared header metadata. It is an MVC action-selection mechanism, not an authentication or authorization policy.
 
+String and bare GUID header values are handled as raw values. Other typed values are deserialized through the application's registered `IJsonSerializer`. The serializer must include source-generated metadata for the declared header type when using `SystemTextJsonSerializer`. Malformed JSON rejects the candidate action; missing serializer metadata remains a configuration error. The public `CheckHeaderValue` helper validates strings, GUIDs, and supported primitive/date/time values without requiring JSON metadata; complex JSON values are validated by MVC through the configured serializer.
+
+## Complex header model binding
+
+For complex parameters decorated with ASP.NET Core's `[FromHeader]`, register `HeaderComplexModelBinderProvider` in MVC model-binder providers. The binder resolves `IJsonSerializer` from the current request's service provider and deserializes using the parameter's runtime model type. Ensure the application's serializer metadata includes each bound header model type.
+
 ## Security boundary
 
 A present header is not proof that its value is trustworthy. Validate tenant, identity, and authorization metadata against an authenticated and trusted source. Do not let clients self-assert privileged identity or tenant values simply because the action requires a header.
