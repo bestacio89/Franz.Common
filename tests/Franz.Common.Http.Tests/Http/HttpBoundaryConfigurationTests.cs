@@ -1,4 +1,5 @@
 using System.Net;
+using FluentAssertions;
 using Franz.Common.Http.Extensions;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Builder;
@@ -23,18 +24,15 @@ public sealed class HttpBoundaryConfigurationTests
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptions<MvcOptions>>().Value;
 
-        Assert.Contains(
-            options.InputFormatters,
-            formatter => formatter is SystemTextJsonInputFormatter);
-        Assert.Contains(
-            options.OutputFormatters,
-            formatter => formatter is SystemTextJsonOutputFormatter);
-        Assert.DoesNotContain(
-            options.InputFormatters,
-            formatter => formatter.GetType().FullName?.Contains("Newtonsoft", StringComparison.Ordinal) == true);
-        Assert.DoesNotContain(
-            options.OutputFormatters,
-            formatter => formatter.GetType().FullName?.Contains("Newtonsoft", StringComparison.Ordinal) == true);
+        options.InputFormatters.Should()
+            .Contain(formatter => formatter is SystemTextJsonInputFormatter)
+            .And.NotContain(formatter =>
+                formatter.GetType().FullName?.Contains("Newtonsoft", StringComparison.Ordinal) == true);
+
+        options.OutputFormatters.Should()
+            .Contain(formatter => formatter is SystemTextJsonOutputFormatter)
+            .And.NotContain(formatter =>
+                formatter.GetType().FullName?.Contains("Newtonsoft", StringComparison.Ordinal) == true);
     }
 
     [Fact]
