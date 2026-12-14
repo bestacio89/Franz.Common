@@ -99,7 +99,7 @@ class ImpactResolverTests(unittest.TestCase):
         )
         self.assertEqual(["core", "integration"], plan["selectedSuites"])
 
-    def test_central_package_change_selects_all_direct_and_transitive_consumers(self) -> None:
+    def test_central_package_change_excludes_transitive_restore_consumers(self) -> None:
         plan = impact_resolver.resolve_impact(
             self.graph,
             self.manifest,
@@ -107,11 +107,37 @@ class ImpactResolverTests(unittest.TestCase):
             ["Transitive.Package"],
         )
 
-        self.assertEqual("selective-candidate", plan["mode"])
-        self.assertEqual(
-            ["sources/Consumer/Consumer.csproj", "tests/Integration.Tests/Integration.Tests.csproj"],
-            plan["seedProjects"],
+        self.assertEqual("full-fallback", plan["mode"])
+        self.assertEqual([], plan["seedProjects"])
+        self.assertTrue(
+            any("no resolved consumers" in reason for reason in plan["fallbackReasons"])
         )
+
+    def test_central_package_change_selects_direct_head_consumers_only(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            ["Directory.Packages.props"],
+            ["Direct.Package"],
+        )
+
+        self.assertEqual("selective-candidate", plan["mode"])
+        self.assertEqual(["sources/Library/Library.csproj"], plan["seedProjects"])
+        self.assertEqual(["core", "integration"], plan["selectedSuites"])
+
+    def test_central_package_change_unions_base_consumers_when_reference_was_removed(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            ["Directory.Packages.props"],
+            ["Transitive.Package"],
+            base_package_owners={
+                "transitive.package": {"sources/Consumer/Consumer.csproj"}
+            },
+        )
+
+        self.assertEqual("selective-candidate", plan["mode"])
+        self.assertEqual(["sources/Consumer/Consumer.csproj"], plan["seedProjects"])
         self.assertEqual(["integration"], plan["selectedSuites"])
 
     def test_global_build_policy_change_falls_back_to_full_validation(self) -> None:

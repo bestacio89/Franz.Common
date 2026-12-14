@@ -110,6 +110,47 @@ def changed_central_package_ids(base_ref: str, head_ref: str) -> list[str]:
     )
 
 
+
+def direct_package_consumers_from_revision(
+    revision: str,
+    package_ids: set[str],
+    project_ids: set[str],
+) -> dict[str, set[str]]:
+    """Read direct PackageReference declarations from a historical project revision."""
+    consumers: dict[str, set[str]] = {package_id: set() for package_id in package_ids}
+    for project_id in sorted(project_ids):
+        result = subprocess.run(
+            ["git", "show", f"{revision}:{project_id}"],
+            cwd=ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        if result.returncode != 0:
+            continue
+        try:
+            project_xml = ET.fromstring(result.stdout)
+        except ET.ParseError as error:
+            raise ValueError(
+                f"Unable to parse base-revision project {project_id}: {error}"
+            ) from error
+        for item in project_xml.iter():
+            if item.tag.split("}")[-1] != "PackageReference":
+                continue
+            package_id = item.attrib.get("Include") or item.attrib.get("Update")
+            if not package_id:
+                continue
+            if "$(" in package_id:
+                raise ValueError(
+                    f"Dynamic PackageReference identity in {project_id} cannot be "
+                    "resolved safely for central-package impact analysis."
+                )
+            normalized_id = package_id.casefold()
+            if normalized_id in consumers:
+                consumers[normalized_id].add(project_id)
+    return consumers
+
 def reverse_dependency_closure(
     seeds: set[str],
     edges: list[dict[str, Any]],
@@ -164,6 +205,7 @@ def resolve_impact(
     files: list[str],
     central_package_ids: list[str] | None = None,
     force_full: bool = False,
+    base_package_owners: dict[str, set[str]] | None = None,
 ) -> dict[str, Any]:
     projects = graph.get("projects")
     edges = graph.get("edges")
@@ -244,7 +286,21 @@ def resolve_impact(
             project = dependency.get("project")
             if not isinstance(package_id, str) or project not in project_ids:
                 raise ValueError(f"Invalid package dependency ownership: {dependency!r}")
-            package_owners.setdefault(package_id.casefold(), set()).add(project)
+            direct = dependency.get("direct")
+            if not isinstance(direct, bool):
+                raise ValueError(f"Package dependency is missing a valid direct flag: {dependency!r}")
+            if direct:
+                package_owners.setdefault(package_id.casefold(), set()).add(project)
+
+        for package_id, owners in (base_package_owners or {}).items():
+            normalized_id = package_id.casefold()
+            if normalized_id not in package_ids:
+                continue
+            if not isinstance(owners, set) or not owners.issubset(project_ids):
+                raise ValueError(
+                    f"Invalid base-revision package ownership for '{package_id}': {owners!r}"
+                )
+            package_owners.setdefault(normalized_id, set()).update(owners)
 
         for package_id in sorted(package_ids):
             owners = package_owners.get(package_id)
@@ -377,8 +433,23 @@ def main() -> int:
                 changed_central_package_ids(args.base_ref, args.head_ref)
                 if "Directory.Packages.props" in files else []
             )
+            base_package_owners = (
+                direct_package_consumers_from_revision(
+                    args.base_ref,
+                    {package_id.casefold() for package_id in package_ids},
+                    {project["path"] for project in graph["projects"]},
+                )
+                if package_ids else {}
+            )
+        if args.full_validation:
+            base_package_owners = {}
         plan = resolve_impact(
-            graph, manifest, files, package_ids, force_full=args.full_validation
+            graph,
+            manifest,
+            files,
+            package_ids,
+            force_full=args.full_validation,
+            base_package_owners=base_package_owners,
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(plan, indent=2, sort_keys=True) + "\n", encoding="utf-8")
