@@ -419,9 +419,9 @@ class ImpactResolverTests(unittest.TestCase):
 
     def test_rename_aware_diff_preserves_project_directory_moves(self) -> None:
         changes = impact_resolver.parse_name_status_diff(
-            "R100\\0sources/Old/Old.csproj\\0sources/New/New.csproj\\0"
-            "D\\0sources/Old/Removed.cs\\0"
-            "M\\0scripts/test-suites.json\\0"
+            "R100\0sources/Old/Old.csproj\0sources/New/New.csproj\0"
+            "D\0sources/Old/Removed.cs\0"
+            "M\0scripts/test-suites.json\0"
         )
 
         directory_renames = impact_resolver.directory_renames_from_changes(changes)
