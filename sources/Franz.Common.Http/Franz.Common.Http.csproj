@@ -6,6 +6,10 @@
 
 	<Import Project="..\..\common.targets" />
 
+	<PropertyGroup>
+		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
+	</PropertyGroup>
+
 	<ItemGroup>
 	  <ProjectReference Include="..\Franz.Common.DependencyInjection\Franz.Common.DependencyInjection.csproj" />
 	  <ProjectReference Include="..\Franz.Common.Errors\Franz.Common.Errors.csproj" />
