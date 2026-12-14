@@ -147,7 +147,7 @@ public sealed class MessagingStrategyExecuterTests
   {
     var dispatcher = new Mock<IDispatcher>(MockBehavior.Strict);
     var executor = CreateExecutor(dispatcher.Object);
-    var message = CreateMessage<UnregisteredCommand>("{\\"value\\":\\"not-registered\\"}");
+    var message = CreateMessage<UnregisteredCommand>("{\"value\":\"not-registered\"}");
 
     var act = () => executor.ExecuteAsync(message);
 
