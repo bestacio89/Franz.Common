@@ -27,12 +27,14 @@ public sealed class HttpBoundaryConfigurationTests
         options.InputFormatters.Should()
             .Contain(formatter => formatter is SystemTextJsonInputFormatter)
             .And.NotContain(formatter =>
-                formatter.GetType().FullName?.Contains("Newtonsoft", StringComparison.Ordinal) == true);
+                formatter.GetType().FullName != null &&
+                formatter.GetType().FullName.Contains("Newtonsoft", StringComparison.Ordinal));
 
         options.OutputFormatters.Should()
             .Contain(formatter => formatter is SystemTextJsonOutputFormatter)
             .And.NotContain(formatter =>
-                formatter.GetType().FullName?.Contains("Newtonsoft", StringComparison.Ordinal) == true);
+                formatter.GetType().FullName != null &&
+                formatter.GetType().FullName.Contains("Newtonsoft", StringComparison.Ordinal));
     }
 
     [Fact]
