@@ -12,6 +12,7 @@ using Franz.Common.Messaging.Messages;
 using Franz.Common.Messaging.Hosting.Mediator;
 using Franz.Common.Messaging.Hosting.Delegating;
 using Franz.Common.Messaging.Headers;
+using Franz.Common.Messaging.Manifest;
 using Franz.Common.Messaging.Sagas.Abstractions;
 using Franz.Common.Messaging.Sagas.Configuration;
 using Franz.Common.Messaging.Sagas.Core;
@@ -28,11 +29,34 @@ namespace Franz.Common.Messaging.Sagas.Tests.Handlers;
 public sealed class SagaIntegrationEventNotificationHandlerTests
 {
   private static readonly IJsonSerializer Serializer =
-      new SystemTextJsonSerializer(Array.Empty<JsonConverter>());
+      new SystemTextJsonSerializer(
+          Array.Empty<JsonConverter>(),
+          SagaMessagingJsonContext.Default);
+
   static SagaIntegrationEventNotificationHandlerTests()
   {
     // Mirrors the generated module registration for this test-owned event contract.
     GeneratedMediatorInvokerRegistry.RegisterNotification<StartedEvent>();
+  }
+
+  [Fact]
+  public void AddSaga_RegistersMessageTypesInOwningManifest_WithoutReplacingExistingEntries()
+  {
+    var assembly = typeof(StartedEvent).Assembly;
+    var existing = MessagingManifestRegistry.Get(assembly);
+    var services = new ServiceCollection();
+
+    services
+        .AddFranzSagas(options => options.Persistence = "Memory")
+        .AddSaga<StartedEventSaga>();
+
+    var actual = MessagingManifestRegistry.Get(assembly);
+
+    actual.Destinations.Should().Contain(existing.Destinations);
+    actual.Subscriptions.Should().Contain(existing.Subscriptions)
+        .And.Contain(typeof(StartedEvent));
+    actual.KnownTypes.Should().Contain(existing.KnownTypes)
+        .And.Contain(typeof(StartedEvent));
   }
 
   [Fact]
@@ -252,4 +276,9 @@ public sealed class SagaIntegrationEventNotificationHandlerTests
         where TIntegrationEvent : IIntegrationEvent
         => ValueTask.CompletedTask;
   }
+}
+
+[JsonSerializable(typeof(SagaIntegrationEventNotificationHandlerTests.StartedEvent))]
+internal partial class SagaMessagingJsonContext : JsonSerializerContext
+{
 }
