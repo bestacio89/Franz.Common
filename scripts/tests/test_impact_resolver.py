@@ -417,5 +417,267 @@ class ImpactResolverTests(unittest.TestCase):
 
 
 
+    def test_rename_aware_diff_preserves_project_directory_moves(self) -> None:
+        changes = impact_resolver.parse_name_status_diff(
+            "R100\\0sources/Old/Old.csproj\\0sources/New/New.csproj\\0"
+            "D\\0sources/Old/Removed.cs\\0"
+            "M\\0scripts/test-suites.json\\0"
+        )
+
+        directory_renames = impact_resolver.directory_renames_from_changes(changes)
+
+        self.assertEqual(
+            {"sources/Old": "sources/New"},
+            directory_renames,
+        )
+        self.assertEqual(
+            "sources/New/Removed.cs",
+            impact_resolver.normalize_renamed_path(
+                "sources/Old/Removed.cs",
+                directory_renames,
+            ),
+        )
+
+    def test_ambiguous_project_directory_rename_mapping_is_rejected(self) -> None:
+        changes = [
+            {
+                "status": "R100",
+                "previousPath": "sources/Old/Old.csproj",
+                "path": "sources/NewA/Old.csproj",
+            },
+            {
+                "status": "R100",
+                "previousPath": "sources/Old/Old.csproj",
+                "path": "sources/NewB/Old.csproj",
+            },
+        ]
+
+        with self.assertRaisesRegex(ValueError, "Conflicting project-directory rename"):
+            impact_resolver.directory_renames_from_changes(changes)
+
+    def test_suite_manifest_delta_identifies_only_changed_suites(self) -> None:
+        before = {
+            "version": 1,
+            "suites": {
+                "messaging": {"projects": ["tests/Old.Tests/Old.Tests.csproj"]},
+                "core": {"projects": ["tests/Core.Tests/Core.Tests.csproj"]},
+            },
+        }
+        after = {
+            "version": 1,
+            "suites": {
+                "messaging": {"projects": ["tests/New.Tests/New.Tests.csproj"]},
+                "core": {"projects": ["tests/Core.Tests/Core.Tests.csproj"]},
+            },
+        }
+
+        changed, removed, schema_changed = impact_resolver.suite_manifest_delta(
+            before, after
+        )
+
+        self.assertEqual(["messaging"], changed)
+        self.assertEqual([], removed)
+        self.assertFalse(schema_changed)
+
+    def test_removed_suite_is_reported_as_unsafe_to_execute(self) -> None:
+        before = {
+            "version": 1,
+            "suites": {
+                "messaging": {"projects": ["tests/Messaging.Tests/Messaging.Tests.csproj"]},
+                "core": {"projects": ["tests/Core.Tests/Core.Tests.csproj"]},
+            },
+        }
+        after = {
+            "version": 1,
+            "suites": {
+                "core": {"projects": ["tests/Core.Tests/Core.Tests.csproj"]},
+            },
+        }
+
+        changed, removed, schema_changed = impact_resolver.suite_manifest_delta(
+            before, after
+        )
+
+        self.assertEqual(["messaging"], changed)
+        self.assertEqual(["messaging"], removed)
+        self.assertFalse(schema_changed)
+
+    def test_solution_membership_delta_returns_added_and_removed_projects(self) -> None:
+        before = (
+            '<Solution><Project Path="sources/Old/Old.csproj" />'
+            '<Project Path="sources/Keep/Keep.csproj" /></Solution>'
+        )
+        after = (
+            '<Solution><Project Path="sources/New/New.csproj" />'
+            '<Project Path="sources/Keep/Keep.csproj" /></Solution>'
+        )
+
+        changed = impact_resolver.solution_membership_delta(before, after)
+
+        self.assertEqual(
+            ["sources/New/New.csproj", "sources/Old/Old.csproj"],
+            changed,
+        )
+
+    def test_suite_manifest_change_selects_only_the_changed_suite(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            ["scripts/test-suites.json"],
+            changed_suites=["core"],
+        )
+
+        self.assertEqual("selective-candidate", plan["mode"])
+        self.assertEqual("selective", plan["executionMode"])
+        self.assertEqual(["core"], plan["selectedSuites"])
+        self.assertEqual(
+            ["tests/Library.Tests/Library.Tests.csproj"],
+            plan["selectedTestProjects"],
+        )
+
+    def test_solution_membership_change_selects_project_dependency_closure(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            ["Franz.Common.slnx"],
+            solution_projects=["sources/Library/Library.csproj"],
+        )
+
+        self.assertEqual("selective-candidate", plan["mode"])
+        self.assertEqual(["core", "integration"], plan["selectedSuites"])
+        self.assertEqual(
+            [
+                "tests/Integration.Tests/Integration.Tests.csproj",
+                "tests/Library.Tests/Library.Tests.csproj",
+            ],
+            plan["selectedTestProjects"],
+        )
+
+    def test_deleted_file_inside_renamed_project_directory_maps_to_new_owner(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            ["sources/Library.Old/Removed.cs"],
+            directory_renames={"sources/Library.Old": "sources/Library"},
+        )
+
+        self.assertEqual("selective-candidate", plan["mode"])
+        self.assertEqual(
+            ["sources/Library/Library.csproj"],
+            plan["seedProjects"],
+        )
+        self.assertEqual(["core", "integration"], plan["selectedSuites"])
+
+    def test_ci_implementation_changes_still_force_full_validation(self) -> None:
+        for path in (
+            "scripts/impact_resolver.py",
+            "scripts/project_graph.py",
+            ".github/workflows/dependency-validation.yml",
+        ):
+            with self.subTest(path=path):
+                plan = impact_resolver.resolve_impact(
+                    self.graph,
+                    self.manifest,
+                    [path],
+                )
+
+                self.assertEqual("full-fallback", plan["mode"])
+                self.assertEqual(["core", "integration"], plan["selectedSuites"])
+
+    def test_suite_manifest_without_semantic_delta_falls_back(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            ["scripts/test-suites.json"],
+            changed_suites=[],
+        )
+
+        self.assertEqual("full-fallback", plan["mode"])
+        self.assertTrue(
+            any(
+                "without an identifiable suite-level delta" in reason
+                for reason in plan["fallbackReasons"]
+            )
+        )
+
+    def test_removed_suite_forces_full_validation(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            ["scripts/test-suites.json"],
+            changed_suites=["messaging"],
+            removed_suites=["messaging"],
+        )
+
+        self.assertEqual("full-fallback", plan["mode"])
+        self.assertTrue(
+            any("removed or renamed" in reason for reason in plan["fallbackReasons"])
+        )
+
+    def test_solution_change_without_membership_delta_falls_back(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            ["Franz.Common.slnx"],
+            solution_projects=[],
+        )
+
+        self.assertEqual("full-fallback", plan["mode"])
+        self.assertTrue(
+            any("without a resolvable project-membership delta" in reason
+                for reason in plan["fallbackReasons"])
+        )
+
+    def test_suite_schema_change_forces_full_validation(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            ["scripts/test-suites.json"],
+            changed_suites=["core"],
+            suite_schema_changed=True,
+        )
+
+        self.assertEqual("full-fallback", plan["mode"])
+        self.assertTrue(
+            any("manifest schema changed" in reason for reason in plan["fallbackReasons"])
+        )
+
+
+    def test_solution_membership_maps_renamed_project_identity(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            ["Franz.Common.slnx"],
+            solution_projects=[
+                "sources/Library.Old/Library.csproj",
+                "sources/Library/Library.csproj",
+            ],
+            directory_renames={"sources/Library.Old": "sources/Library"},
+        )
+
+        self.assertEqual("selective-candidate", plan["mode"])
+        self.assertEqual(
+            ["sources/Library/Library.csproj"],
+            plan["seedProjects"],
+        )
+        self.assertEqual(["core", "integration"], plan["selectedSuites"])
+
+    def test_unknown_solution_project_identity_forces_full_validation(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            ["Franz.Common.slnx"],
+            solution_projects=["sources/Removed/Removed.csproj"],
+        )
+
+        self.assertEqual("full-fallback", plan["mode"])
+        self.assertTrue(
+            any(
+                "without an evaluated identity" in reason
+                for reason in plan["fallbackReasons"]
+            )
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
