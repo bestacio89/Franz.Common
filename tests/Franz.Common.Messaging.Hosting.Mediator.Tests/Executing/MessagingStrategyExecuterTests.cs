@@ -9,6 +9,7 @@ using Franz.Common.Messaging;
 using Franz.Common.Messaging.Hosting.Delegating;
 using Franz.Common.Messaging.Hosting.Mediator;
 using Franz.Common.Messaging.Messages;
+using Franz.Common.Messaging.Manifest;
 using Franz.Common.Serialization;
 using Franz.Common.Serialization.Extensions;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +20,22 @@ namespace Franz.Common.Messaging.Hosting.Mediator.Tests.Executing;
 
 public sealed class MessagingStrategyExecuterTests
 {
+  static MessagingStrategyExecuterTests()
+  {
+    MessagingManifestRegistry.Register(
+        typeof(TestCommand).Assembly,
+        new MessagingManifest(
+            destinations: null,
+            subscriptions: null,
+            knownTypes: new[]
+            {
+              typeof(TestCommand),
+              typeof(TestIntegrationEvent),
+              typeof(TestQuery),
+              typeof(UnsupportedMessage),
+              typeof(ManifestOnlyCommand)
+            }));
+  }
   [Fact]
   public async Task ExecuteAsync_DispatchesCommandThroughFranzDispatcher()
   {
@@ -125,6 +142,20 @@ public sealed class MessagingStrategyExecuterTests
   }
 
   [Fact]
+  public async Task ExecuteAsync_RejectsTypesNotPresentInGeneratedMessagingManifest()
+  {
+    var dispatcher = new Mock<IDispatcher>(MockBehavior.Strict);
+    var executor = CreateExecutor(dispatcher.Object);
+    var message = CreateMessage<UnregisteredCommand>("{\\"value\\":\\"not-registered\\"}");
+
+    var act = () => executor.ExecuteAsync(message);
+
+    await act.Should().ThrowAsync<TechnicalException>()
+        .WithMessage("*generated messaging manifests*");
+    dispatcher.VerifyNoOtherCalls();
+  }
+
+  [Fact]
   public async Task CanExecuteAsync_RequiresClassNameHeader()
   {
     var dispatcher = new Mock<IDispatcher>(MockBehavior.Strict);
@@ -157,7 +188,7 @@ public sealed class MessagingStrategyExecuterTests
   private static Message CreateMessage<TMessage>(string? body)
   {
     var message = new Message(body);
-    message.Headers[MessagingConstants.ClassName] = [typeof(TMessage).AssemblyQualifiedName!];
+    message.Headers[MessagingConstants.ClassName] = [HeaderNamer.GetEventClassName(typeof(TMessage))];
     return message;
   }
 }
@@ -167,6 +198,7 @@ public sealed record TestIntegrationEvent(string Value) : IIntegrationEvent;
 public sealed record TestQuery(string Value) : IQuery<object>;
 public sealed record UnsupportedMessage(string Value);
 public sealed record UnregisteredCommand(string Value) : ICommand;
+public sealed record ManifestOnlyCommand(string Value) : ICommand;
 
 [JsonSerializable(typeof(TestCommand))]
 [JsonSerializable(typeof(TestIntegrationEvent))]

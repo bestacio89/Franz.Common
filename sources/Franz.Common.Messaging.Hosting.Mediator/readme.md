@@ -48,16 +48,16 @@ For Native AOT, supply application-owned source-generated metadata for every mes
 builder.Services.AddSerializers(AppJsonSerializerContext.Default);
 ```
 
-The context must be registered before the service provider is built. Missing runtime-type metadata is an explicit configuration failure; the serializer does not fall back to reflection.
+The context must be registered before the service provider is built. Message types must also be present in the generated `MessagingManifest.KnownTypes` registry. The adapter resolves class-name headers from those manifests and does not use runtime `Type.GetType` resolution or a reflection-based fallback.
 
 ## Message envelope and trust boundary
 
 The message must contain:
-- A class-name header resolvable by the running process.
+- A class-name header matching a type in a registered generated messaging manifest.
 - A non-null JSON body compatible with the resolved runtime type.
 - JSON metadata for the resolved type in the configured serializer.
 
-The class name is resolved dynamically from message metadata. Only process messages from trusted producers and enforce broker-level authentication/authorization, schema governance, and payload validation. Do not accept arbitrary externally supplied type names as safe dispatch instructions.
+The class name is resolved against the application's generated message-type allowlist. Only process messages from trusted producers and enforce broker-level authentication/authorization, schema governance, and payload validation. Arbitrary external type names that are absent from the generated manifest are rejected.
 
 Missing bodies, unresolved types, failed deserialization, and unsupported message types fail dispatch. The configured message action-filter pipeline continues to wrap execution.
 

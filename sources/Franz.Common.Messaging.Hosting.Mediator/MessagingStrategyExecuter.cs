@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Franz.Common.Errors;
 using Franz.Common.Mediator;
 using Franz.Common.Mediator.Dispatchers;
@@ -7,12 +8,15 @@ using Franz.Common.Messaging.Headers;
 using Franz.Common.Messaging.Hosting.Delegating;
 using Franz.Common.Messaging.Hosting.Executing;
 using Franz.Common.Messaging.Messages;
+using Franz.Common.Messaging.Manifest;
 using Franz.Common.Serialization;
 
 namespace Franz.Common.Messaging.Hosting.Mediator;
 
 public class MessagingStrategyExecuter : IMessagingStrategyExecuter
 {
+  private static readonly ConcurrentDictionary<string, Type> ResolvedMessageTypes =
+      new(StringComparer.Ordinal);
   private readonly IEnumerator<IAsyncMessageActionFilter> messagingFilters;
   private readonly IDispatcher dispatcher;
   private readonly IJsonSerializer jsonSerializer;
@@ -112,8 +116,27 @@ public class MessagingStrategyExecuter : IMessagingStrategyExecuter
   private static Type GetParameterType(Message message)
   {
     var className = message.Headers.GetClassName();
-    var result = Type.GetType(className)
-                 ?? throw new TechnicalException($"Message type '{className}' could not be resolved");
-    return result;
+    return ResolvedMessageTypes.GetOrAdd(className, ResolveParameterType);
+  }
+
+  private static Type ResolveParameterType(string className)
+  {
+    var matches = MessagingManifestRegistry.GetAll()
+        .SelectMany(static manifest => manifest.KnownTypes)
+        .Where(type =>
+            string.Equals(type.FullName, className, StringComparison.Ordinal) ||
+            string.Equals(type.AssemblyQualifiedName, className, StringComparison.Ordinal) ||
+            string.Equals(HeaderNamer.GetEventClassName(type), className, StringComparison.Ordinal))
+        .Distinct()
+        .ToArray();
+
+    return matches.Length switch
+    {
+      1 => matches[0],
+      0 => throw new TechnicalException(
+          $"Message type '{className}' could not be resolved from generated messaging manifests"),
+      _ => throw new TechnicalException(
+          $"Message type '{className}' is ambiguous in generated messaging manifests")
+    };
   }
 }
