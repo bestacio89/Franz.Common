@@ -238,7 +238,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quality-gate-reports
+          name: quality-gate-reports-attempt-${{ github.run_attempt }}
           path: |
             restore-audit.log
             **/TestResults/*.trx
@@ -317,7 +317,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: database-test-reports
+          name: database-test-reports-attempt-${{ github.run_attempt }}
           path: |
             artifacts/test-results/**
             **/TestResults/*.trx
@@ -353,7 +353,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: messaging-test-reports
+          name: messaging-test-reports-attempt-${{ github.run_attempt }}
           path: |
             artifacts/test-results/**
             **/TestResults/*.trx
@@ -386,7 +386,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: core-test-reports
+          name: core-test-reports-attempt-${{ github.run_attempt }}
           path: |
             artifacts/test-results/**
             **/TestResults/*.trx
@@ -421,7 +421,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: integration-test-reports
+          name: integration-test-reports-attempt-${{ github.run_attempt }}
           path: |
             artifacts/test-results/**
             **/TestResults/*.trx
@@ -454,7 +454,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: http-test-reports
+          name: http-test-reports-attempt-${{ github.run_attempt }}
           path: |
             artifacts/test-results/**
             **/TestResults/*.trx
@@ -485,42 +485,13 @@ jobs:
         with:
           name: impact-plan
           path: artifacts/impact-input/impact-plan
-      - name: Download quality evidence
+      - name: Download all attempt-scoped execution evidence
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: quality-gate-reports
-          path: artifacts/impact-input/quality
-      - name: Download database evidence
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: database-test-reports
-          path: artifacts/impact-input/database
-      - name: Download messaging evidence
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: messaging-test-reports
-          path: artifacts/impact-input/messaging
-      - name: Download core evidence
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: core-test-reports
-          path: artifacts/impact-input/core
-      - name: Download integration evidence
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: integration-test-reports
-          path: artifacts/impact-input/integration
-      - name: Download HTTP evidence
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: http-test-reports
-          path: artifacts/impact-input/http
+          pattern: "*-reports-attempt-*"
+          path: artifacts/impact-input/evidence
+          merge-multiple: false
       - name: Record planner failure as missing validation evidence
         if: needs.impact-plan.result != 'success'
         shell: bash

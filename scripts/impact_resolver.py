@@ -133,6 +133,31 @@ def reverse_dependency_closure(
     return affected
 
 
+def project_directory_owners(path: str, project_ids: set[str]) -> list[str]:
+    """Infer an owner for an otherwise-unmapped file inside one project directory.
+
+    The most specific project directory wins. Multiple projects sharing that
+    directory remain ambiguous and must trigger the conservative fallback.
+    """
+    matches: list[tuple[int, str]] = []
+    for project_id in project_ids:
+        project_directory = Path(project_id).parent.as_posix()
+        if project_directory == ".":
+            continue
+        if path.startswith(f"{project_directory}/"):
+            matches.append((len(project_directory), project_id))
+
+    if not matches:
+        return []
+
+    most_specific_length = max(length for length, _ in matches)
+    return sorted(
+        project_id
+        for length, project_id in matches
+        if length == most_specific_length
+    )
+
+
 def resolve_impact(
     graph: dict[str, Any],
     manifest: dict[str, Any],
@@ -195,6 +220,17 @@ def resolve_impact(
                 fallback_reasons.append(f"File ownership is incomplete for {path}")
             else:
                 seeds.update(owners)
+            continue
+
+        inferred_owners = project_directory_owners(path, project_ids)
+        if len(inferred_owners) == 1:
+            seeds.add(inferred_owners[0])
+            continue
+        if len(inferred_owners) > 1:
+            fallback_reasons.append(
+                f"Changed path has ambiguous project-directory ownership: {path} "
+                f"({', '.join(inferred_owners)})"
+            )
             continue
 
         fallback_reasons.append(f"Changed path has no evaluated project owner: {path}")
