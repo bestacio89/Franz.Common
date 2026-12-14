@@ -2,6 +2,10 @@
 
 > Hosted-messaging strategy executor that deserializes Franz message envelopes and dispatches commands, queries, and integration events through the Franz mediator.
 
+## Overview
+
+This package provides the broker-neutral messaging execution strategy that converts inbound Franz message envelopes into typed commands, queries, or integration-event notifications. It uses the configured Franz JSON serializer and dispatches through the framework-owned mediator contracts.
+
 ## Installation
 
 ```bash
