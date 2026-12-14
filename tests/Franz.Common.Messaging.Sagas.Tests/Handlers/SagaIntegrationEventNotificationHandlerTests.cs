@@ -234,9 +234,9 @@ public sealed class SagaIntegrationEventNotificationHandlerTests
 
   public sealed record StartedEvent : IIntegrationEvent;
 
-  private sealed class ManifestDestinationMarker;
-  private sealed class ManifestSubscriptionMarker;
-  private sealed class ManifestKnownTypeMarker;
+  private sealed class ManifestDestinationMarker { }
+  private sealed class ManifestSubscriptionMarker { }
+  private sealed class ManifestKnownTypeMarker { }
 
   public sealed class StartedEventSaga : SagaBase<StartedEventSagaState>, IStartWith<StartedEvent>
   {
