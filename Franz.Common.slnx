@@ -55,7 +55,7 @@
     <Project Path="sources/Franz.Common.Messaging.EntityFramework/Franz.Common.Messaging.EntityFramework.csproj" />
     <Project Path="sources/Franz.Common.Messaging.Hosting.Azure/Franz.Common.Messaging.Hosting.Azure.csproj" />
     <Project Path="sources/Franz.Common.Messaging.Hosting.Kafka/Franz.Common.Messaging.Hosting.Kafka.csproj" />
-    <Project Path="sources/Franz.Common.Messaging.Hosting.MediatR/Franz.Common.Messaging.Hosting.Mediator.csproj" />
+    <Project Path="sources/Franz.Common.Messaging.Hosting.Mediator/Franz.Common.Messaging.Hosting.Mediator.csproj" />
     <Project Path="sources/Franz.Common.Messaging.Hosting.RabbitMQ/Franz.Common.Messaging.Hosting.RabbitMQ.csproj" />
     <Project Path="sources/Franz.Common.Messaging.Hosting/Franz.Common.Messaging.Hosting.csproj" />
     <Project Path="sources/Franz.Common.Messaging.Identity/Franz.Common.Messaging.Identity.csproj" />
@@ -100,6 +100,7 @@
     <Project Path="tests/Franz.Common.MultiTenancy.Tests/Franz.Common.MultiTenancy.Tests.csproj" />
     <Project Path="tests/Franz.Common.MongoDB.Tests/Franz.Common.MongoDB.Tests.csproj" />
     <Project Path="tests/Franz.Common.Messaging.Hosting.Kafka.Tests/Franz.Common.Messaging.Hosting.Kafka.Tests.csproj" />
+    <Project Path="tests/Franz.Common.Messaging.Hosting.Mediator.Tests/Franz.Common.Messaging.Hosting.Mediator.Tests.csproj" />
     <Project Path="tests/Franz.Common.Messaging.Hosting.RabbitMQ.Tests/Franz.Common.Messaging.Hosting.RabbitMQ.Tests.csproj" />
     <Project Path="tests/Franz.Common.Messaging.Kafka.Tests/Franz.Common.Messaging.Kafka.Tests.csproj" />
     <Project Path="tests/Franz.Common.Messaging.RabbitMQ.Tests/Franz.Common.Messaging.RabbitMQ.Tests.csproj" />

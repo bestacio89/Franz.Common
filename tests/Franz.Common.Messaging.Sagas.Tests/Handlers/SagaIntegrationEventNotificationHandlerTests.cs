@@ -9,7 +9,7 @@ using Franz.Common.Messaging;
 using Franz.Common.Messaging.Contexting;
 using Franz.Common.Messaging.Exceptions;
 using Franz.Common.Messaging.Messages;
-using Franz.Common.Messaging.Hosting;
+using Franz.Common.Messaging.Hosting.Mediator;
 using Franz.Common.Messaging.Hosting.Delegating;
 using Franz.Common.Messaging.Headers;
 using Franz.Common.Messaging.Sagas.Abstractions;
@@ -19,12 +19,16 @@ using Franz.Common.Messaging.Sagas.Persistence;
 using Franz.Common.Messaging.Sagas.Persistence.Memory;
 using Franz.Common.Messaging.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Franz.Common.Serialization;
+using System.Text.Json.Serialization;
 using Xunit;
 
 namespace Franz.Common.Messaging.Sagas.Tests.Handlers;
 
 public sealed class SagaIntegrationEventNotificationHandlerTests
 {
+  private static readonly IJsonSerializer Serializer =
+      new SystemTextJsonSerializer(Array.Empty<JsonConverter>());
   static SagaIntegrationEventNotificationHandlerTests()
   {
     // Mirrors the generated module registration for this test-owned event contract.
@@ -57,7 +61,8 @@ public sealed class SagaIntegrationEventNotificationHandlerTests
     var dispatcher = new FranzDispatcher(scope.ServiceProvider);
     var executer = new MessagingStrategyExecuter(
         Array.Empty<IAsyncMessageActionFilter>(),
-        dispatcher);
+        dispatcher,
+        Serializer);
 
     var act = () => executer.ExecuteAsync(message);
 
@@ -90,7 +95,8 @@ public sealed class SagaIntegrationEventNotificationHandlerTests
     var dispatcher = new FranzDispatcher(scope.ServiceProvider);
     var executer = new MessagingStrategyExecuter(
         Array.Empty<IAsyncMessageActionFilter>(),
-        dispatcher);
+        dispatcher,
+        Serializer);
 
     var act = () => executer.ExecuteAsync(message);
 
@@ -127,7 +133,8 @@ public sealed class SagaIntegrationEventNotificationHandlerTests
     var dispatcher = new FranzDispatcher(scope.ServiceProvider);
     var executer = new MessagingStrategyExecuter(
         Array.Empty<IAsyncMessageActionFilter>(),
-        dispatcher);
+        dispatcher,
+        Serializer);
 
     var act = () => executer.ExecuteAsync(message);
 
@@ -171,7 +178,8 @@ public sealed class SagaIntegrationEventNotificationHandlerTests
 
     var executer = new MessagingStrategyExecuter(
         Array.Empty<IAsyncMessageActionFilter>(),
-        dispatcher);
+        dispatcher,
+        Serializer);
 
     (await executer.CanExecuteAsync(message)).Should().BeTrue();
     await executer.ExecuteAsync(message);

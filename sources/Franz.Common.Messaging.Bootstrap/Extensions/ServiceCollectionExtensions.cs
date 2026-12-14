@@ -6,6 +6,7 @@ using Franz.Common.Messaging.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Franz.Common.Messaging.Identity.Extensions;
 using Franz.Common.Messaging.MultiTenancy.Extensions;
+using Franz.Common.Serialization.Extensions;
 namespace Franz.Common.Messaging.Bootstrap.Extenstions;
 
 public static class ServiceCollectionExtensions
@@ -21,7 +22,8 @@ public static class ServiceCollectionExtensions
       .AddCommonArchitecture(configuration, assembly)
       .AddMessagingIdentityContext()
       .AddMessagingMultitenancyContext()
-      .AddMessagingHeaderContext();
+      .AddMessagingHeaderContext()
+      .AddSerializers();
 
     return services;
   }

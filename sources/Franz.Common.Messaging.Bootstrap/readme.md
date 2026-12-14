@@ -34,10 +34,13 @@ The method delegates to `AddCommonArchitecture(configuration, assembly)`, then r
 - `AddMessagingIdentityContext()`
 - `AddMessagingMultitenancyContext()`
 - `AddMessagingHeaderContext()`
+- `AddSerializers()` to register the shared `IJsonSerializer` and byte-array serializer required by messaging infrastructure.
 
 The common architecture helper performs the reflection, mediator, and marker-based dependency registrations documented by `Franz.Common.Bootstrap`. The three messaging context registrations add the relevant message-scoped context accessors.
 
 ## Important boundaries
+
+For Native AOT, register the application's source-generated JSON context with `AddSerializers(AppJsonSerializerContext.Default)` before the service provider is built. The bootstrap registration uses duplicate-safe serializer registration, so the application-provided context remains available.
 
 This method does not register Kafka, RabbitMQ, Azure, or another broker transport. It also does not select a messaging provider from configuration. Add the broker-specific registration from the corresponding provider package.
 
