@@ -79,11 +79,6 @@ public sealed class CosmosSagaUnitOfWork(CosmosSagaDbContext dbContext) : IUnitO
       var originalTenantId = tenantEntry.OriginalValue as string;
       var currentTenantId = tenantEntry.CurrentValue as string;
 
-      if (entry.State == EntityState.Modified &&
-          !StringComparer.Ordinal.Equals(originalTenantId, currentTenantId))
-        throw new InvalidOperationException(
-            "A Cosmos saga document cannot change its TenantId partition key.");
-
       var operationTenantId = entry.State == EntityState.Added
           ? currentTenantId
           : originalTenantId;

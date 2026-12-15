@@ -91,7 +91,7 @@ public sealed class CosmosSagaUnitOfWorkIntegrationTests : IClassFixture<CosmosF
 
       var commit = () => unitOfWork.CommitAsync();
       await commit.Should().ThrowAsync<InvalidOperationException>()
-          .WithMessage("*cannot change its TenantId partition key*");
+          .WithMessage("*is part of a key and so cannot be modified*");
     }
 
     await using var verificationContext = CreateContext(databaseName);
