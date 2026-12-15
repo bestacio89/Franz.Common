@@ -3,6 +3,7 @@ using Franz.Common.AzureCosmosDB.Options;
 using Franz.Common.Mediator.Context;
 using Franz.Common.Mediator.Dispatchers;
 using Franz.Common.Messaging.Sagas.Abstractions;
+using Franz.Common.Messaging.Sagas.Persistence;
 using Franz.Common.Messaging.Sagas.Persistence.Cosmos;
 using Franz.Common.Messaging.Sagas.Persistence.Serializer;
 using Microsoft.Azure.Cosmos;
