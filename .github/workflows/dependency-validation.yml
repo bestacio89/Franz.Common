@@ -26,13 +26,13 @@ jobs:
   impact-plan:
     name: Resolve impact and publish execution plan
     outputs:
-      execution_mode: ${{ steps.resolve.outputs.execution_mode }}
-      run_database: ${{ steps.resolve.outputs.run_database }}
-      run_messaging: ${{ steps.resolve.outputs.run_messaging }}
-      run_core: ${{ steps.resolve.outputs.run_core }}
-      run_integration: ${{ steps.resolve.outputs.run_integration }}
-      run_http: ${{ steps.resolve.outputs.run_http }}
-      run_quality: ${{ steps.resolve.outputs.run_quality }}
+      execution_mode: ${{ steps.docs.outputs.documentation_only == 'true' && steps.docs.outputs.execution_mode || steps.resolve.outputs.execution_mode }}
+      run_database: ${{ steps.docs.outputs.documentation_only == 'true' && steps.docs.outputs.run_database || steps.resolve.outputs.run_database }}
+      run_messaging: ${{ steps.docs.outputs.documentation_only == 'true' && steps.docs.outputs.run_messaging || steps.resolve.outputs.run_messaging }}
+      run_core: ${{ steps.docs.outputs.documentation_only == 'true' && steps.docs.outputs.run_core || steps.resolve.outputs.run_core }}
+      run_integration: ${{ steps.docs.outputs.documentation_only == 'true' && steps.docs.outputs.run_integration || steps.resolve.outputs.run_integration }}
+      run_http: ${{ steps.docs.outputs.documentation_only == 'true' && steps.docs.outputs.run_http || steps.resolve.outputs.run_http }}
+      run_quality: ${{ steps.docs.outputs.documentation_only == 'true' && steps.docs.outputs.run_quality || steps.resolve.outputs.run_quality }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -41,18 +41,39 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Detect documentation-only change
+        id: docs
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            python3 scripts/impact_resolver.py \
+              --base-ref "$PR_BASE_SHA" \
+              --head-ref "$GITHUB_SHA" \
+              --documentation-preflight \
+              --github-output "$GITHUB_OUTPUT" \
+              --output artifacts/impact-graph/impact-plan.json
+          else
+            echo "documentation_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install .NET SDK
+        if: steps.docs.outputs.documentation_only != 'true'
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Validate test-suite ownership
+        if: steps.docs.outputs.documentation_only != 'true'
         run: python3 scripts/run-test-suite.py
 
       - name: Test impact-planning tooling
+        if: steps.docs.outputs.documentation_only != 'true'
         run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 
       - name: Restore projects for evaluated dependency graph
+        if: steps.docs.outputs.documentation_only != 'true'
         shell: bash
         run: |
           set -o pipefail
@@ -70,9 +91,11 @@ jobs:
 
 
       - name: Validate evaluated MSBuild dependency graph
+        if: steps.docs.outputs.documentation_only != 'true'
         run: python3 scripts/project_graph.py --configuration "${{ env.BUILD_CONFIGURATION }}"
 
       - name: Resolve impact and publish execution plan
+        if: steps.docs.outputs.documentation_only != 'true'
         id: resolve
         shell: bash
         env:
@@ -92,6 +115,7 @@ jobs:
           fi
 
       - name: Upload immutable impact plan
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: impact-plan
@@ -101,6 +125,11 @@ jobs:
   quality-gates:
     name: Build, package, security, and architecture
     needs: impact-plan
+    if: >-
+      always() &&
+      needs.impact-plan.result == 'success' &&
+      (needs.impact-plan.outputs.execution_mode == 'full' ||
+       needs.impact-plan.outputs.run_quality == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -253,7 +282,7 @@ jobs:
     if: >-
       always() &&
       needs.impact-plan.result == 'success' &&
-      (needs.impact-plan.outputs.execution_mode != 'selective' ||
+      (needs.impact-plan.outputs.execution_mode == 'full' ||
        needs.impact-plan.outputs.run_quality == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -294,7 +323,7 @@ jobs:
     if: >-
       always() &&
       needs.impact-plan.result == 'success' &&
-      (needs.impact-plan.outputs.execution_mode != 'selective' ||
+      (needs.impact-plan.outputs.execution_mode == 'full' ||
        needs.impact-plan.outputs.run_database == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -330,7 +359,7 @@ jobs:
     if: >-
       always() &&
       needs.impact-plan.result == 'success' &&
-      (needs.impact-plan.outputs.execution_mode != 'selective' ||
+      (needs.impact-plan.outputs.execution_mode == 'full' ||
        needs.impact-plan.outputs.run_messaging == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -366,7 +395,7 @@ jobs:
     if: >-
       always() &&
       needs.impact-plan.result == 'success' &&
-      (needs.impact-plan.outputs.execution_mode != 'selective' ||
+      (needs.impact-plan.outputs.execution_mode == 'full' ||
        needs.impact-plan.outputs.run_core == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -398,7 +427,7 @@ jobs:
     if: >-
       always() &&
       needs.impact-plan.result == 'success' &&
-      (needs.impact-plan.outputs.execution_mode != 'selective' ||
+      (needs.impact-plan.outputs.execution_mode == 'full' ||
        needs.impact-plan.outputs.run_integration == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -434,7 +463,7 @@ jobs:
     if: >-
       always() &&
       needs.impact-plan.result == 'success' &&
-      (needs.impact-plan.outputs.execution_mode != 'selective' ||
+      (needs.impact-plan.outputs.execution_mode == 'full' ||
        needs.impact-plan.outputs.run_http == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
