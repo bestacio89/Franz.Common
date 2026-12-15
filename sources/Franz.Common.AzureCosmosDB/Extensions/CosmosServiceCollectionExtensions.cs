@@ -5,6 +5,7 @@ using Franz.Common.AzureCosmosDB.Options;
 using Franz.Common.AzureCosmosDB.Repositories;
 using Franz.Common.Business.Domain;
 using Franz.Common.Business.Domain.Factories;
+using Franz.Common.Business.Events;
 using Franz.Common.Business.Domain.IdGenerators;
 using Franz.Common.Business.Repositories;
 using Franz.Common.DependencyInjection.Extensions;
@@ -263,9 +264,11 @@ public static class CosmosServiceCollectionExtensions
 
     foreach (var entityType in entityTypes)
     {
-      var idType =
-          entityType.BaseType?.GetGenericArguments().FirstOrDefault()
-          ?? typeof(Guid);
+      var entityContract = entityType.GetInterfaces()
+          .First(contract =>
+              contract.IsGenericType &&
+              contract.GetGenericTypeDefinition() == typeof(IEntity<>));
+      var idType = entityContract.GetGenericArguments()[0];
 
       var serviceType =
           typeof(IEntityRepository<,>).MakeGenericType(entityType, idType);
@@ -287,6 +290,36 @@ public static class CosmosServiceCollectionExtensions
             i.GetGenericTypeDefinition() == typeof(IEntity<>));
   }
 
+  private static bool ImplementsAggregateRoot(Type type)
+  {
+    return type.GetInterfaces()
+        .Any(contract =>
+            contract.IsGenericType &&
+            contract.GetGenericTypeDefinition() == typeof(IAggregateRoot<>));
+  }
+
+  /// <summary>
+  /// Registers a Cosmos aggregate repository explicitly. Aggregate roots are never
+  /// included in ordinary entity repository discovery.
+  /// </summary>
+  public static IServiceCollection AddCosmosAggregateRepository<
+      TDbContext,
+      TAggregateRoot,
+      TEvent,
+      TId>(this IServiceCollection services)
+      where TDbContext : CosmosDbContextBase
+      where TAggregateRoot : AggregateRoot<TEvent>
+      where TEvent : class, IDomainEvent
+  {
+    ArgumentNullException.ThrowIfNull(services);
+
+    services.AddScoped<
+        IAggregateRootRepository<TAggregateRoot, TEvent, TId>,
+        CosmosAggregateRepository<TDbContext, TAggregateRoot, TEvent, TId>>();
+
+    return services;
+  }
+
   private static IEnumerable<Type> GetEfEntityTypes(Type dbContextType)
   {
     return dbContextType
@@ -295,6 +328,7 @@ public static class CosmosServiceCollectionExtensions
       .Where(p => p.PropertyType.GetGenericTypeDefinition() == typeof(DbSet<>))
       .Select(p => p.PropertyType.GetGenericArguments().Single())
       .Where(ImplementsEntityInterface)
+      .Where(type => !ImplementsAggregateRoot(type))
       .ToList();
   }
 }
