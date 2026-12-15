@@ -1,3 +1,4 @@
+using Franz.Common.Business.Domain;
 using Franz.Common.MultiTenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -22,6 +23,24 @@ public static class CosmosModelBuilderExtensions
 
             var builder = modelBuilder.Entity(clr);
             builder.ToContainer(clr.Name.ToLowerInvariant());
+
+            var isFrameworkEntity = clr.GetInterfaces().Any(contract =>
+                contract.IsGenericType &&
+                contract.GetGenericTypeDefinition() == typeof(IEntity<>));
+
+            if (isFrameworkEntity)
+            {
+                // Cosmos ETags are the provider-native optimistic concurrency token.
+                // Relational ConcurrencyVersion remains useful as domain metadata but
+                // must not become a second EF concurrency predicate for Cosmos writes.
+                builder.UseETagConcurrency();
+
+                if (typeof(IConcurrencyTrackedEntity).IsAssignableFrom(clr))
+                {
+                    builder.Property<long>(nameof(IConcurrencyTrackedEntity.ConcurrencyVersion))
+                        .IsConcurrencyToken(false);
+                }
+            }
 
             var isTenantOwned = typeof(ITenantEntity).IsAssignableFrom(clr);
             var hasCustomPartitionKey = typeof(ICosmosPartitionKey).IsAssignableFrom(clr);
