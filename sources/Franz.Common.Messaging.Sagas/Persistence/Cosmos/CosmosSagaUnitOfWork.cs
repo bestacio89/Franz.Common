@@ -2,7 +2,6 @@
 
 using Franz.Common.Mediator.Pipelines.Core;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Franz.Common.Messaging.Sagas.Persistence.Cosmos;
 
