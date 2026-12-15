@@ -49,6 +49,22 @@ class ImpactReportTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_documentation_only_no_op_requires_no_validation_evidence(self):
+        plan = {
+            "executionMode": "none",
+            "mode": "no-op",
+            "selectedSuites": [],
+        }
+        report = impact_report.aggregate(plan, self.manifest, self.root, self.jobs)
+        self.assertEqual("none", report["executionMode"])
+        self.assertEqual([], report["selectedSuites"])
+        self.assertEqual("Not required", report["comparison"]["selectedSuiteCoverage"])
+        self.assertEqual("Not required", report["comparison"]["fullMatrixCoverage"])
+        self.assertEqual({}, report["suiteResults"])
+        rendered = impact_report.markdown(report)
+        self.assertIn("Documentation-only change detected", rendered)
+        self.assertIn("No build, package, test, or Native AOT jobs were scheduled", rendered)
+
     def test_selected_and_unselected_full_run_results(self):
         report = impact_report.aggregate(self.plan, self.manifest, self.root, self.jobs)
         self.assertEqual("Passed", report["comparison"]["selectedSuiteCoverage"])

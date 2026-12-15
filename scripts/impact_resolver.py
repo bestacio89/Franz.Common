@@ -31,6 +31,20 @@ GLOBAL_PREFIXES = (
 SUITE_MANIFEST_PATH = "scripts/test-suites.json"
 SOLUTION_PATH = "Franz.Common.slnx"
 
+DOCUMENTATION_EXTENSIONS = {
+    ".md", ".markdown", ".mdx", ".rst", ".adoc", ".asciidoc",
+}
+DOCUMENTATION_ASSET_EXTENSIONS = {
+    ".drawio", ".mmd", ".mermaid", ".puml", ".png", ".jpg",
+    ".jpeg", ".gif", ".svg", ".webp", ".pdf",
+}
+DOCUMENTATION_DIRECTORIES = {"doc", "docs", "documentation"}
+DOCUMENTATION_FILENAMES = {
+    "readme", "changelog", "changes", "contributing",
+    "code_of_conduct", "security", "support", "authors",
+    "license", "notice",
+}
+
 
 def load_json(path: Path) -> dict[str, Any]:
     with path.open(encoding="utf-8") as stream:
@@ -391,6 +405,78 @@ def project_directory_owners(path: str, project_ids: set[str]) -> list[str]:
     )
 
 
+def is_documentation_path(path: str) -> bool:
+    """Identify documentation files independently of their project-directory location."""
+    normalized = path.replace("\\", "/").removeprefix("./")
+    candidate = Path(normalized)
+    suffix = candidate.suffix.casefold()
+    filename = candidate.name.casefold()
+    stem = candidate.stem.casefold()
+
+    if suffix in DOCUMENTATION_EXTENSIONS:
+        return True
+    if not suffix and filename in DOCUMENTATION_FILENAMES:
+        return True
+    if stem in DOCUMENTATION_FILENAMES and suffix in {".txt", ".rst", ".adoc"}:
+        return True
+    if suffix in DOCUMENTATION_ASSET_EXTENSIONS:
+        return any(
+            part.casefold() in DOCUMENTATION_DIRECTORIES
+            for part in candidate.parts[:-1]
+        )
+    return False
+
+
+def documentation_noop_plan(
+    files: list[str],
+    directory_renames: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Build a validation-free plan for a documentation-only change."""
+    normalized_files = sorted({
+        path.replace("\\", "/").removeprefix("./")
+        for path in files
+    })
+    return {
+        "schemaVersion": 1,
+        "mode": "no-op",
+        "executionMode": "none",
+        "fallbackReasons": [],
+        "changedFiles": normalized_files,
+        "changedCentralPackages": [],
+        "changedSuites": [],
+        "removedSuites": [],
+        "changedSolutionProjects": [],
+        "directoryRenames": dict(sorted((directory_renames or {}).items())),
+        "seedProjects": [],
+        "affectedProjects": [],
+        "selectedTestProjects": [],
+        "selectedSuites": [],
+        "suites": {},
+        "resultStates": {
+            "passed": "Passed",
+            "failed": "Failed",
+            "skipped": "Skipped",
+            "cancelled": "Cancelled",
+            "notEvaluated": "Not evaluated",
+        },
+    }
+
+
+def is_documentation_only_diff(changes: list[dict[str, str]]) -> bool:
+    """Return true only when every side of every change is documentation."""
+    if not changes:
+        return False
+
+    for change in changes:
+        paths = [change["path"]]
+        if change["status"].startswith("R"):
+            paths.append(change.get("previousPath", ""))
+        if any(not is_documentation_path(path) for path in paths):
+            return False
+
+    return True
+
+
 def resolve_impact(
     graph: dict[str, Any],
     manifest: dict[str, Any],
@@ -435,6 +521,23 @@ def resolve_impact(
     changed_suite_names = set(changed_suites or [])
     removed_suite_names = set(removed_suites or [])
     forced_suite_projects: set[str] = set()
+
+    documentation_only = (
+        bool(normalized_files)
+        and not force_full
+        and not package_ids
+        and not changed_suite_names
+        and not removed_suite_names
+        and not suite_schema_changed
+        and solution_projects is None
+        and all(
+            is_documentation_path(normalize_renamed_path(path, directory_renames))
+            for path in normalized_files
+        )
+    )
+    if documentation_only:
+        return documentation_noop_plan(normalized_files, directory_renames)
+
     if suite_schema_changed:
         fallback_reasons.append("Test-suite manifest schema changed; full validation is required.")
     if removed_suite_names:
@@ -450,6 +553,9 @@ def resolve_impact(
 
     for original_path in normalized_files:
         path = normalize_renamed_path(original_path, directory_renames)
+
+        if is_documentation_path(path):
+            continue
 
         if path == SUITE_MANIFEST_PATH:
             if not changed_suite_names and not removed_suite_names and not suite_schema_changed:
@@ -684,6 +790,11 @@ def main() -> int:
     parser.add_argument("--base-ref")
     parser.add_argument("--head-ref")
     parser.add_argument("--full-validation", action="store_true")
+    parser.add_argument(
+        "--documentation-preflight",
+        action="store_true",
+        help="Exit before dependency-graph work when a PR changes documentation only.",
+    )
     parser.add_argument("--github-output", type=Path)
     parser.add_argument("--graph", type=Path, default=GRAPH_PATH)
     parser.add_argument("--manifest", type=Path, default=MANIFEST_PATH)
@@ -691,6 +802,36 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
+        if args.documentation_preflight:
+            if not args.base_ref or not args.head_ref:
+                raise ValueError(
+                    "--base-ref and --head-ref are required for documentation preflight."
+                )
+            _, directory_renames, changes = changed_file_changes(
+                args.base_ref, args.head_ref
+            )
+            if is_documentation_only_diff(changes):
+                plan = documentation_noop_plan(
+                    [change["path"] for change in changes],
+                    directory_renames,
+                )
+                manifest = load_json(args.manifest)
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(
+                    json.dumps(plan, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+                if args.github_output:
+                    write_github_outputs(args.github_output, plan, manifest)
+                    with args.github_output.open("a", encoding="utf-8") as stream:
+                        stream.write("documentation_only=true\n")
+                print("Documentation-only change: downstream validation is not required.")
+                return 0
+            if args.github_output:
+                with args.github_output.open("a", encoding="utf-8") as stream:
+                    stream.write("documentation_only=false\n")
+            return 0
+
         graph = load_json(args.graph)
         manifest = load_json(args.manifest)
         if args.full_validation:

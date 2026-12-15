@@ -151,12 +151,12 @@ class ImpactResolverTests(unittest.TestCase):
 
     def test_unknown_file_falls_back_to_full_validation(self) -> None:
         plan = impact_resolver.resolve_impact(
-            self.graph, self.manifest, ["docs/unmapped-guide.md"]
+            self.graph, self.manifest, ["unmapped/unknown.py"]
         )
 
         self.assertEqual("full-fallback", plan["mode"])
         self.assertIn(
-            "Changed path has no evaluated project owner: docs/unmapped-guide.md",
+            "Changed path has no evaluated project owner: unmapped/unknown.py",
             plan["fallbackReasons"],
         )
 
@@ -354,27 +354,47 @@ class ImpactResolverTests(unittest.TestCase):
                 )
 
 
-    def test_package_local_readme_selects_only_owning_package_dependency_closure(self) -> None:
-        graph, manifest, _, test_projects = self._http_impact_fixture()
-
+    def test_package_local_readme_is_a_no_op(self) -> None:
+        graph, manifest, _, _ = self._http_impact_fixture()
         plan = impact_resolver.resolve_impact(
-            graph,
-            manifest,
+            graph, manifest,
             ["sources/Franz.Common.Http.Headers/readme.md"],
         )
+        self.assertEqual("no-op", plan["mode"])
+        self.assertEqual("none", plan["executionMode"])
+        self.assertEqual([], plan["seedProjects"])
+        self.assertEqual([], plan["selectedTestProjects"])
+        self.assertEqual([], plan["selectedSuites"])
 
-        self.assertEqual("selective-candidate", plan["mode"])
-        self.assertEqual(
+    def test_documentation_only_changes_are_no_op_regardless_of_location(self) -> None:
+        paths = [
+            "Docs/Architecture/system-architecture.md",
+            "Docs/governance/impact-driven-ci.md",
+            "sources/Franz.Common.AzureCosmosDB/readme.md",
+            "README.md",
+            "tests/Franz.Common.Tests/README.markdown",
+        ]
+        for path in paths:
+            with self.subTest(path=path):
+                plan = impact_resolver.resolve_impact(self.graph, self.manifest, [path])
+                self.assertEqual("no-op", plan["mode"])
+                self.assertEqual("none", plan["executionMode"])
+                self.assertEqual([], plan["selectedSuites"])
+                self.assertEqual([], plan["selectedTestProjects"])
+
+    def test_mixed_documentation_and_source_changes_select_only_code_impact(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
             [
-                "sources/Franz.Common.Http.Headers/Franz.Common.Http.Headers.csproj"
+                "Docs/Architecture/cosmos-persistence-provider.md",
+                "sources/Library/Service.cs",
+                "sources/Library/readme.md",
             ],
-            plan["seedProjects"],
         )
-        self.assertEqual(["http", "integration"], plan["selectedSuites"])
-        self.assertEqual(
-            sorted([test_projects["http_component"], test_projects["integration"]]),
-            plan["selectedTestProjects"],
-        )
+        self.assertEqual("selective-candidate", plan["mode"])
+        self.assertEqual(["sources/Library/Library.csproj"], plan["seedProjects"])
+        self.assertEqual(["core", "integration"], plan["selectedSuites"])
 
     def test_nested_project_directory_is_more_specific_than_parent_directory(self) -> None:
         owners = impact_resolver.project_directory_owners(
@@ -390,30 +410,23 @@ class ImpactResolverTests(unittest.TestCase):
             owners,
         )
 
-    def test_ambiguous_project_directory_ownership_falls_back_to_full_validation(self) -> None:
+    def test_ambiguous_project_directory_ownership_for_non_documentation_file_falls_back(self) -> None:
         graph, manifest, _, _ = self._http_impact_fixture()
-        graph["projects"].append(
-            {
-                "path": (
-                    "sources/Franz.Common.Http.Headers/"
-                    "Franz.Common.Http.Headers.Tools.csproj"
-                )
-            }
-        )
-
-        plan = impact_resolver.resolve_impact(
-            graph,
-            manifest,
-            ["sources/Franz.Common.Http.Headers/readme.md"],
-        )
-
-        self.assertEqual("full-fallback", plan["mode"])
-        self.assertTrue(
-            any(
-                "ambiguous project-directory ownership" in reason
-                for reason in plan["fallbackReasons"]
+        graph["projects"].append({
+            "path": (
+                "sources/Franz.Common.Http.Headers/"
+                "Franz.Common.Http.Headers.Tools.csproj"
             )
+        })
+        plan = impact_resolver.resolve_impact(
+            graph, manifest,
+            ["sources/Franz.Common.Http.Headers/settings.json"],
         )
+        self.assertEqual("full-fallback", plan["mode"])
+        self.assertTrue(any(
+            "ambiguous project-directory ownership" in reason
+            for reason in plan["fallbackReasons"]
+        ))
 
 
 
@@ -678,6 +691,36 @@ class ImpactResolverTests(unittest.TestCase):
             )
         )
 
+
+    def test_documentation_preflight_requires_both_sides_of_a_rename_to_be_docs(self) -> None:
+        documentation_rename = [{
+            "status": "R100",
+            "previousPath": "Docs/old-guide.md",
+            "path": "Docs/new-guide.md",
+        }]
+        source_renamed_to_documentation = [{
+            "status": "R100",
+            "previousPath": "sources/Library/Service.cs",
+            "path": "Docs/Service.md",
+        }]
+
+        self.assertTrue(
+            impact_resolver.is_documentation_only_diff(documentation_rename)
+        )
+        self.assertFalse(
+            impact_resolver.is_documentation_only_diff(source_renamed_to_documentation)
+        )
+        self.assertFalse(impact_resolver.is_documentation_only_diff([]))
+
+    def test_code_file_under_documentation_directory_is_not_ignored(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph,
+            self.manifest,
+            ["Docs/examples/GeneratedSource.cs"],
+        )
+
+        self.assertEqual("full-fallback", plan["mode"])
+        self.assertTrue(plan["fallbackReasons"])
 
 if __name__ == "__main__":
     unittest.main()

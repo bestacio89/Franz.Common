@@ -162,10 +162,30 @@ def aggregate(
     suites = manifest.get("suites")
     selected = plan.get("selectedSuites")
     execution_mode = plan.get("executionMode", "shadow")
-    if execution_mode not in {"full", "selective", "shadow"}:
+    if execution_mode not in {"full", "selective", "shadow", "none"}:
         raise ValueError(f"Unsupported impact execution mode: {execution_mode}")
-    if not isinstance(suites, dict) or not isinstance(selected, list) or not selected:
-        raise ValueError("Impact plan or suite manifest is malformed or selects no suites.")
+    if not isinstance(suites, dict) or not isinstance(selected, list):
+        raise ValueError("Impact plan or suite manifest is malformed.")
+    if execution_mode == "none":
+        if selected or plan.get("mode") != "no-op":
+            raise ValueError("No-op execution requires a no-op plan with no selected suites.")
+        return {
+            "schemaVersion": 1,
+            "executionMode": "none",
+            "resolverMode": "no-op",
+            "selectedSuites": [],
+            "suiteResults": {},
+            "comparison": {
+                "selectedSuiteResults": {},
+                "unselectedSuiteResults": {},
+                "selectedSuiteCoverage": "Not required",
+                "fullMatrixCoverage": "Not required",
+            },
+            "resultStates": sorted(STATES),
+            "workflowJobs": jobs,
+        }
+    if not selected:
+        raise ValueError("Impact plan selects no suites.")
     if any(not isinstance(name, str) or name not in suites for name in selected):
         raise ValueError("Impact plan selects a suite absent from the manifest.")
 
@@ -211,6 +231,19 @@ def aggregate(
 
 
 def markdown(report: dict[str, Any]) -> str:
+    if report["executionMode"] == "none":
+        return "\n".join([
+            "# Impact plan and validation evidence",
+            "",
+            "Resolver mode: no-op  ",
+            "Execution mode: none  ",
+            "Selected-suite coverage: Not required  ",
+            "Full-matrix coverage: Not required",
+            "",
+            "Documentation-only change detected. No build, package, test, or Native AOT jobs were scheduled.",
+            "",
+        ])
+
     lines = [
         "# Impact plan and validation evidence",
         "",
@@ -277,6 +310,8 @@ def main() -> int:
         print(f"::error::Impact result aggregation failed: {error}", file=sys.stderr)
         return 2
 
+    if report["executionMode"] == "none":
+        return 0
     if report["comparison"]["selectedSuiteCoverage"] != "Passed":
         print("::error::Selected suites did not produce complete passing evidence.")
         return 1
