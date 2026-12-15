@@ -3,6 +3,7 @@ using Franz.Common.Business.Domain.Factories;
 using Franz.Common.Business.Repositories;
 using Franz.Common.EntityFramework.Repositories;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 
 namespace Franz.Common.AzureCosmosDB.Tests;
 
@@ -41,6 +42,50 @@ public sealed class CosmosEntityRepositoryIntegrationTests(CosmosFixture fixture
             await repository.DeleteAsync(loaded);
             (await repository.GetAllAsync())
                 .Should().NotContain(candidate => candidate.Id == entity.Id);
+        }
+        finally
+        {
+            await testContext.CleanUpAsync();
+        }
+    }
+
+    [Fact]
+    public async Task CommonEntityRepository_ShouldRejectStaleWritesUsingCosmosEtagConcurrency()
+    {
+        var testContext = await fixture.CreateIsolatedDatabaseContextAsync();
+
+        try
+        {
+            Guid entityId;
+            using (var seedScope = testContext.CreateScope())
+            {
+                var repository = seedScope.ServiceProvider
+                    .GetRequiredService<IEntityRepository<CosmosEntity, Guid>>();
+                var factory = seedScope.ServiceProvider
+                    .GetRequiredService<IEntityFactory<Guid, CosmosEntity>>();
+                var entity = factory.Create();
+                entity.Label = "initial";
+                entityId = entity.Id;
+                await repository.AddAsync(entity);
+            }
+
+            using var writerAScope = testContext.CreateScope();
+            using var writerBScope = testContext.CreateScope();
+
+            var writerA = writerAScope.ServiceProvider
+                .GetRequiredService<IEntityRepository<CosmosEntity, Guid>>();
+            var writerB = writerBScope.ServiceProvider
+                .GetRequiredService<IEntityRepository<CosmosEntity, Guid>>();
+
+            var entityA = await writerA.GetByIdAsync(entityId);
+            var entityB = await writerB.GetByIdAsync(entityId);
+
+            entityA.Label = "writer-a";
+            await writerA.UpdateAsync(entityA);
+
+            entityB.Label = "writer-b";
+            var staleWrite = () => writerB.UpdateAsync(entityB);
+            await staleWrite.Should().ThrowAsync<DbUpdateConcurrencyException>();
         }
         finally
         {
