@@ -9,6 +9,7 @@ namespace Franz.Common.AzureCosmosDB.Tests;
 
 [Collection("CosmosIntegration")]
 public sealed class CosmosEntityRepositoryIntegrationTests(CosmosFixture fixture)
+    : IClassFixture<CosmosFixture>
 {
     [Fact]
     public async Task CommonEntityRepository_ShouldProvideCrudAndLifecycleWithoutRelationalBulkContracts()
