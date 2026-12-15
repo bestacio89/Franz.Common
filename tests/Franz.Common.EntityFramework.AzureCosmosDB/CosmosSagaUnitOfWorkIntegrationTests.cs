@@ -171,7 +171,7 @@ public sealed class CosmosSagaUnitOfWorkIntegrationTests : IClassFixture<CosmosF
     return new CosmosSagaDbContext(
         options,
         Substitute.For<IDispatcher>(),
-        Options.Create(cosmosOptions));
+        Microsoft.Extensions.Options.Options.Create(cosmosOptions));
   }
 
   private static SagaPersistenceRecord CreateRecord(Guid sagaId, string tenantId)
