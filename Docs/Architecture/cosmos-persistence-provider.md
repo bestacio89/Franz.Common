@@ -1,0 +1,140 @@
+# Cosmos DB — First-class persistence provider
+
+## Architectural intent
+
+`Franz.Common.AzureCosmosDB` is a persistence provider for domain entities and aggregate roots. It is not a messaging persistence package. The provider reuses the framework's domain and persistence contracts while preserving Cosmos-native partitioning, consistency, concurrency, and transaction boundaries.
+
+The primary persistence path is EF Core Cosmos. The native Azure Cosmos SDK is an explicit capability surface for operations that EF Core does not express adequately. Messaging adapters consume these persistence capabilities but do not define them.
+
+## Provider component diagram
+
+```mermaid
+flowchart TB
+    subgraph Application["Franz application / service"]
+        APP["Application services"]
+        DOMAIN["Domain entities and aggregate roots"]
+    end
+
+    subgraph Contracts["Franz.Common contracts"]
+        ENTITY["IEntityRepository<TEntity,TId>"]
+        AGG["IAggregateRootRepository<TAggregate,TEvent,TId>"]
+        FACTORY["IEntityFactory / IIdGenerator"]
+        UOW["IUnitOfWork contract"]
+        TENANT["Tenant execution context"]
+        AUDIT["Auditing / soft-delete / concurrency contracts"]
+    end
+
+    subgraph Provider["Franz.Common.AzureCosmosDB"]
+        REG["Explicit Cosmos DI composition"]
+        CONTEXT["CosmosDbContextBase"]
+        REPO["Cosmos entity repository"]
+        AGGREGATE["Cosmos aggregate repository"]
+        NATIVE["Native Cosmos SDK capabilities"]
+        MODEL["Container / partition-key / JSON conventions"]
+        SEMANTICS["Cosmos persistence semantics"]
+    end
+
+    EF["EF Core Cosmos provider"]
+    SDK["Azure Cosmos SDK"]
+    DB[("Azure Cosmos DB")]
+
+    APP --> DOMAIN
+    APP --> ENTITY
+    APP --> AGG
+    APP --> FACTORY
+    ENTITY --> REPO
+    AGG --> AGGREGATE
+    FACTORY --> REG
+    UOW --> SEMANTICS
+    TENANT --> CONTEXT
+    AUDIT --> CONTEXT
+    REG --> CONTEXT
+    REG --> REPO
+    REG --> AGGREGATE
+    CONTEXT --> MODEL
+    REPO --> CONTEXT
+    AGGREGATE --> CONTEXT
+    CONTEXT --> EF
+    NATIVE --> SDK
+    SEMANTICS --> EF
+    SEMANTICS --> SDK
+    MODEL --> DB
+    EF --> DB
+    SDK --> DB
+```
+
+## Persistence request flow
+
+```mermaid
+sequenceDiagram
+    participant App as Application service
+    participant Repo as Cosmos repository
+    participant Ctx as CosmosDbContextBase
+    participant EF as EF Core Cosmos
+    participant DB as Azure Cosmos DB
+
+    App->>Repo: Add / Get / Update / Delete
+    Repo->>Ctx: Query or track domain entity
+    Ctx->>Ctx: Apply tenant ownership, audit and lifecycle rules
+    Repo->>Ctx: SaveChangesAsync
+    Ctx->>EF: Provider-translated write
+    EF->>DB: Partition-scoped operation
+    DB-->>EF: Result / ETag / failure
+    EF-->>Ctx: Persistence outcome
+    Ctx-->>Repo: Outcome
+    Repo-->>App: Result
+```
+
+## Contract mapping
+
+| Framework capability | Cosmos implementation responsibility |
+|---|---|
+| `IEntityRepository<TEntity,TId>` | Standard entity CRUD using EF Core Cosmos; no unsupported relational bulk contract leakage |
+| `IAggregateRootRepository<TAggregate,TEvent,TId>` | Explicit aggregate registration, state loading, persistence and post-persistence event dispatch |
+| `IEntityFactory<TId,TEntity>` / `IIdGenerator<TId>` | Reuse framework identity and factory contracts |
+| Auditing and soft-delete | Reuse `DbContextBase` lifecycle behavior and Cosmos-compatible query filters |
+| Tenant execution context | Validate ownership and align tenant identity with the Cosmos partition key |
+| Optimistic concurrency | Use Cosmos ETags; do not treat relational row-version behavior as equivalent |
+| Unit of work | Expose only guarantees supported by the actual Cosmos container and partition boundary |
+| Native document operations | Provide explicit SDK capabilities for continuation tokens, request charge, ETags, point reads and transactional batches |
+
+## Cosmos-specific invariants
+
+1. Tenant-owned entities use the tenant identity as a partition-key component. Writes must reject a document whose tenant differs from the validated execution context.
+2. Queries must remain tenant-scoped. Continuation tokens are valid only in the same query and partition context.
+3. Cosmos ETags are the provider's optimistic-concurrency authority. A stale conditional write must surface a concurrency failure; it must not silently overwrite.
+4. A transactional batch is atomic only within the Cosmos-supported container and logical partition constraints. The provider must not promise relational cross-container or cross-partition transactions.
+5. EF Core bulk update/delete interfaces are not registered unless the Cosmos provider demonstrably translates the operation with the required audit, tenant and concurrency semantics.
+6. Aggregate repositories are explicitly registered. Entity discovery must exclude aggregate roots.
+7. Native SDK APIs are specialized provider capabilities, not a second incompatible implementation of the common entity repository contract.
+8. Messaging persistence is an adapter concern. It may use Cosmos, but it does not own the database provider's domain persistence contracts.
+
+## Package boundary
+
+```mermaid
+flowchart LR
+    COMMON["Franz.Common.Business / EntityFramework / MultiTenancy"]
+    COSMOS["Franz.Common.AzureCosmosDB"]
+    MSG["Franz.Common.Messaging.* Cosmos adapter"]
+    APP["Franz application"]
+
+    APP --> COMMON
+    APP --> COSMOS
+    COSMOS --> COMMON
+    MSG --> COSMOS
+    APP --> MSG
+```
+
+The target dependency direction is from provider adapters to reusable framework contracts. The eventual extraction of messaging-specific Cosmos stores from the provider is a separate migration checkpoint; it must preserve existing messaging behavior and avoid a breaking package transition.
+
+## Qualification requirements
+
+The provider is not qualified by compilation alone. Its integration suite must verify standard CRUD, aggregate load/save, audit metadata, soft-delete, tenant partition isolation, ETag concurrency, cancellation, failure recovery, and the precise atomicity boundaries of supported transactional operations. Native AOT and trimming claims require dedicated consumer-level publish tests.
+
+## Delivery checkpoints
+
+- **CDB-01:** Standard entity and aggregate persistence contracts, explicit registration, tenant ownership, auditing, soft-delete and concurrency.
+- **CDB-02:** Cosmos unit-of-work and transactional-batch semantics.
+- **CDB-03:** Native SDK capability surface.
+- **CDB-04:** Messaging adapter boundary separation.
+- **CDB-05:** Provider qualification, AOT evidence and documentation reconciliation.
