@@ -47,6 +47,29 @@ class WorkflowTopologyTests(unittest.TestCase):
         self.assertNotIn("run-test-suite.py integration", planner)
         self.assertNotIn("run-test-suite.py http", planner)
 
+    def test_documentation_only_preflight_skips_all_validation_work(self) -> None:
+        planner = self.job("impact-plan")
+        self.assertIn("Detect documentation-only change", planner)
+        self.assertIn("--documentation-preflight", planner)
+        self.assertIn("documentation_only != 'true'", planner)
+        self.assertIn("steps.docs.outputs.documentation_only == 'true'", planner)
+
+        quality = self.job("quality-gates")
+        self.assertIn("needs.impact-plan.outputs.execution_mode == 'full'", quality)
+        self.assertIn("needs.impact-plan.outputs.run_quality == 'true'", quality)
+
+        for job_name in (
+            "native-aot",
+            "database-tests",
+            "messaging-tests",
+            "core-tests",
+            "integration-tests",
+            "http-tests",
+        ):
+            with self.subTest(job=job_name):
+                job = self.job(job_name)
+                self.assertIn("needs.impact-plan.outputs.execution_mode == 'full'", job)
+
     def test_global_quality_gates_require_a_successful_plan(self) -> None:
         quality = self.job("quality-gates")
         self.assertRegex(quality, r"(?m)^    needs: impact-plan$")

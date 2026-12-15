@@ -159,3 +159,12 @@ The following conditions are non-negotiable:
 - Never treat a green planner as proof that downstream test evidence passed.
 
 The optimization target is the smallest *provably complete* validation scope. Correctness takes precedence over execution time.
+
+
+## Documentation-only changes
+
+Documentation is non-executable and must not seed project ownership or trigger validation. The impact resolver classifies Markdown and supported documentation formats independently of their directory, including package-local READMEs and files under `Docs/`.
+
+For a documentation-only pull request, the planner performs a lightweight Git-diff preflight before .NET restore, dependency-graph evaluation, planner unit tests, build/package checks, test suites, or Native AOT. It publishes a `no-op` plan with execution mode `none`; downstream validation jobs are skipped and the evidence aggregator reports that validation was not required.
+
+When documentation and code are changed together, documentation paths are discarded from impact calculation and only code/configuration changes determine validation. A rename is considered documentation-only only when both the old and new paths are documentation. Unknown non-documentation paths retain the fail-closed full-validation behavior.
