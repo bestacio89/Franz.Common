@@ -46,29 +46,33 @@ A microservice built on Franz.Common.
 A service using Franz is composed of:
 
 ### ✔ API Container
-- ASP.NET Core WebHost  
-- Franz.Http middleware  
-- Controllers / Minimal APIs  
+- ASP.NET Core WebHost
+- Franz.Http middleware
+- Controllers / Minimal APIs
 - Authentication & Authorization
 
 ### ✔ Application Container
-- Franz.Mediator request pipeline  
-- Commands, Queries, Handlers  
-- Validation Behavior  
-- Logging Behavior  
+- Franz.Mediator request pipeline
+- Commands, Queries, Handlers
+- Validation Behavior
+- Logging Behavior
 - Transactions Behavior (optional)
 
 ### ✔ Domain Container
-- Entities, Aggregates, Value Objects  
-- Domain Events  
-- Domain Services  
+- Entities, Aggregates, Value Objects
+- Domain Events
+- Domain Services
 
 ### ✔ Infrastructure Container
-- Franz Messaging modules (Kafka/RabbitMQ)  
-- Persistence (SQL, MongoDB, CosmosDB, etc.)  
-- External API clients  
-- Caching  
-- Logging sinks  
+- Franz Messaging modules (Kafka/RabbitMQ)
+- Persistence providers (relational EF Core, MongoDB, Azure Cosmos DB)
+- External API clients
+- Caching
+- Logging sinks
+
+Provider-specific semantics remain in their respective infrastructure packages. In particular, Cosmos DB partitioning, ETag concurrency, and transactional-batch boundaries are not modeled as relational guarantees.
+
+See [Cosmos DB — First-class persistence provider](cosmos-persistence-provider.md) for the Cosmos provider component diagram, persistence flow, contract mapping, package boundaries, and qualification requirements.
 
 ---
 
@@ -81,34 +85,48 @@ Shared abstractions:
 - Result types
 - Common exceptions
 
+### 🔹 Franz.Common.Business / EntityFramework
+- Domain entity and aggregate contracts
+- Repository and factory contracts
+- Persistence lifecycle, auditing, soft-delete and concurrency behavior
+- Provider-independent EF Core composition
+
+### 🔹 Franz.Common.AzureCosmosDB
+- Cosmos EF Core persistence provider for domain entities and aggregates
+- Cosmos container, partition-key and JSON conventions
+- Cosmos-native ETag concurrency and partition-scoped operations
+- Native SDK capabilities where EF Core does not expose the required semantics
+
 ### 🔹 Franz.Common.Http
-- HTTP conventions  
-- Error translation  
-- Correlation ID middleware  
-- API response normalization  
+- HTTP conventions
+- Error translation
+- Correlation ID middleware
+- API response normalization
 
 ### 🔹 Franz.Common.Mediator
-- Commands / Queries  
-- Request pipeline behaviors  
-- Decorators for validation, logging, tracing  
+- Commands / Queries
+- Request pipeline behaviors
+- Decorators for validation, logging, tracing
 
-### 🔹 Franz.Common.Messaging.\*
-- Producers  
-- Consumers  
-- Outbox pattern  
-- Dead Letter queues  
-- Retry policies  
-- Message envelopes with correlation  
+### 🔹 Franz.Common.Messaging.*
+- Producers
+- Consumers
+- Outbox pattern
+- Dead Letter queues
+- Retry policies
+- Message envelopes with correlation
+
+Messaging persistence is an adapter concern. Cosmos-backed messaging stores may use Cosmos infrastructure, but the database provider's primary responsibility is domain persistence.
 
 ### 🔹 Franz.Common.Validation
-- Validation middleware  
-- FluentValidation integration  
-- Consistent error contracts  
+- Validation middleware
+- FluentValidation integration
+- Consistent error contracts
 
 ### 🔹 Franz.Common.Logging
-- Structured logging with Serilog  
-- Correlation ID enrichment  
-- Request/processing logs  
+- Structured logging with Serilog
+- Correlation ID enrichment
+- Request/processing logs
 
 ---
 
@@ -116,17 +134,20 @@ Shared abstractions:
 
 Franz enforces:
 
-### ✔ Deterministic error contracts  
+### ✔ Deterministic error contracts
 Standardized formats returned for all HTTP errors.
 
-### ✔ Observability  
+### ✔ Observability
 Correlation IDs carried across all layers.
 
-### ✔ Resilience  
+### ✔ Resilience
 Retry strategies, DLQ routing, idempotency for messaging.
 
-### ✔ Consistency  
+### ✔ Consistency
 Unified patterns across services and teams.
+
+### ✔ Persistence isolation
+Tenant-owned data is isolated by the provider's supported mechanism. Relational filters, MongoDB ownership rules, and Cosmos partition keys are provider-specific implementations of the shared tenant execution contract.
 
 ---
 
@@ -134,12 +155,12 @@ Unified patterns across services and teams.
 
 Services built with Franz.Common typically run in:
 
-- Docker / Kubernetes clusters  
-- Azure App Service / Azure Container Apps  
-- VM-based deployments in secure institutions  
-- On-premise clusters  
+- Docker / Kubernetes clusters
+- Azure App Service / Azure Container Apps
+- VM-based deployments in secure institutions
+- On-premise clusters
 
-Messaging + storage are external and pluggable.
+Messaging and storage are external and pluggable.
 
 ---
 
