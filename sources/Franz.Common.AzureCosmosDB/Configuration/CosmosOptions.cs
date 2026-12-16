@@ -30,6 +30,12 @@ public sealed class CosmosOptions
   public bool Enabled { get; set; } = true;
 
   /// <summary>
+  /// Enables the Cosmos SDK bulk executor for concurrent item operations.
+  /// Bulk execution is opt-in because it changes client-side request scheduling.
+  /// </summary>
+  public bool EnableBulkExecution { get; set; }
+
+  /// <summary>
   /// Optional application name for diagnostics.
   /// </summary>
   public string? ApplicationName { get; set; }

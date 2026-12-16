@@ -4,8 +4,8 @@ using Microsoft.Azure.Cosmos;
 namespace Franz.Common.AzureCosmosDB.Repositories;
 
 /// <summary>
-/// Native Azure Cosmos DB repository. Every point read, query, write and delete is
-/// constrained by the validated tenant partition key supplied to the Cosmos SDK.
+/// Native Azure Cosmos DB repository. Every operation is constrained by the validated
+/// tenant partition key supplied to the Cosmos SDK.
 /// </summary>
 public sealed class CosmosTenantRepository<TDocument>
     where TDocument : class, ICosmosTenantDocument
@@ -61,13 +61,8 @@ public sealed class CosmosTenantRepository<TDocument>
         => (await QueryWithMetadataAsync(query, cancellationToken).ConfigureAwait(false)).Items;
 
     /// <summary>
-    /// Executes a caller-defined Cosmos SQL query inside the validated tenant partition.
-    /// The SDK partition-key option prevents the query from crossing tenant partitions.
-    /// </summary>
-
-    /// <summary>
-    /// Reads one page from a tenant-partition-scoped query and returns its continuation token.
-    /// Pass the returned token to the next call to continue within the same tenant partition.
+    /// Executes one page of a Cosmos SQL query in the validated tenant partition.
+    /// The continuation token must be reused with the same query and tenant partition.
     /// </summary>
     public async Task<CosmosQueryResult<TDocument>> QueryPageAsync(
         QueryDefinition query,
@@ -212,7 +207,9 @@ public sealed class CosmosTenantRepository<TDocument>
         var tenantId = GetRequiredTenantId();
         var partitionKey = GetPartitionKey(tenantId);
         var distinctIds = ids
-            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => string.IsNullOrWhiteSpace(id)
+                ? throw new ArgumentException("Document IDs cannot be null, empty, or whitespace.", nameof(ids))
+                : id)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
@@ -231,6 +228,30 @@ public sealed class CosmosTenantRepository<TDocument>
             response.ToList(),
             response.RequestCharge,
             null);
+    }
+
+    /// <summary>
+    /// Executes a Cosmos transactional batch scoped to the current tenant partition.
+    /// All operations added by the callback execute atomically in this container and
+    /// partition. Cross-partition and cross-container transactions are not supported.
+    /// </summary>
+    public async Task<CosmosTransactionalBatchResult> ExecuteTransactionalBatchAsync(
+        Action<TransactionalBatch> configure,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        var tenantId = GetRequiredTenantId();
+
+        using var batch = _container.CreateTransactionalBatch(GetPartitionKey(tenantId));
+        configure(batch);
+
+        using var response = await batch.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+        return new CosmosTransactionalBatchResult(
+            response.IsSuccessStatusCode,
+            response.StatusCode,
+            response.RequestCharge,
+            response.ActivityId);
     }
 
     private Guid GetRequiredTenantId()
