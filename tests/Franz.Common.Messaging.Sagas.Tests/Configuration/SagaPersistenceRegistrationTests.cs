@@ -22,6 +22,13 @@ public sealed class SagaPersistenceRegistrationTests
         .Where(descriptor => descriptor.ServiceType == typeof(ISagaRepository))
         .ToArray();
 
+    if (persistence.Equals("Mongo", StringComparison.OrdinalIgnoreCase))
+    {
+      repositoryDescriptors.Should().BeEmpty(
+          "MongoDB persistence is registered by the dedicated messaging adapter package");
+      return;
+    }
+
     repositoryDescriptors.Should().ContainSingle();
     repositoryDescriptors[0].Lifetime.Should().Be(ServiceLifetime.Scoped);
     repositoryDescriptors[0].ImplementationFactory.Should().NotBeNull();

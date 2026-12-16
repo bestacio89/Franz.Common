@@ -310,6 +310,7 @@ public sealed class MongoSagaRepositoryIntegrationTests : IAsyncLifetime
       options.Persistence = "Mongo";
       options.EnableAuditing = true;
     });
+    services.AddFranzMongoSagaPersistence();
 
     await using var provider = services.BuildServiceProvider();
     await using var scope = provider.CreateAsyncScope();
