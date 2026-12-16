@@ -39,6 +39,15 @@ public sealed class CosmosMessagingStoreIntegrationTests(CosmosMessagingFixture 
   {
     await using var isolated = await fixture.CreateIsolatedDatabaseAsync();
     var message = new Message("cosmos-outbox-payload");
+    message.SetProperty("source", "integration-test");
+    message.SetProperty("attempt", 7);
+    message.SetProperty("isReplay", true);
+    message.SetProperty("metadata", new Dictionary<string, string>
+    {
+      ["origin"] = "cosmos",
+      ["purpose"] = "round-trip"
+    });
+
     var owner = Guid.CreateVersion7();
 
     await using var scope = isolated.Services.CreateAsyncScope();
@@ -47,7 +56,18 @@ public sealed class CosmosMessagingStoreIntegrationTests(CosmosMessagingFixture 
     await store.SaveAsync(message);
 
     var pending = await store.GetPendingAsync();
-    pending.Should().ContainSingle(stored => stored.Id == message.Id);
+    var persisted = pending.Should().ContainSingle(stored => stored.Id == message.Id).Which;
+    var restored = persisted.ToMessage();
+
+    restored.GetProperty<string>("source").Should().Be("integration-test");
+    restored.GetProperty<int>("attempt").Should().Be(7);
+    restored.GetProperty<bool>("isReplay").Should().BeTrue();
+    restored.GetProperty<Dictionary<string, string>>("metadata")
+      .Should().BeEquivalentTo(new Dictionary<string, string>
+      {
+        ["origin"] = "cosmos",
+        ["purpose"] = "round-trip"
+      });
 
     var claimed = await store.ClaimPendingAsync(
       owner,

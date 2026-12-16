@@ -3,6 +3,7 @@ using Franz.Common.AzureCosmosDB.Options;
 using Franz.Common.EntityFramework.Auditing;
 using Franz.Common.Mediator.Dispatchers;
 using Franz.Common.Messaging;
+using Franz.Common.Messaging.AzureCosmosDB.Mapping;
 using Franz.Common.MultiTenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -40,6 +41,14 @@ public class CosmosMessagingDbContext : CosmosDbContextBase
       entity.UseETagConcurrency();
 
       entity.Property(message => message.Id).ToJsonProperty("id");
+      entity.Property(message => message.Body).ToJsonProperty("body");
+      entity.Property(message => message.Headers).ToJsonProperty("headers");
+      entity.Property(message => message.Properties)
+        .HasConversion(CosmosStoredMessagePropertiesMapping.Converter)
+        .Metadata.SetValueComparer(CosmosStoredMessagePropertiesMapping.Comparer);
+      entity.Property(message => message.Properties).ToJsonProperty("properties");
+      entity.Property(message => message.CorrelationId).ToJsonProperty("correlationId");
+      entity.Property(message => message.MessageType).ToJsonProperty("messageType");
       entity.Property(message => message.CreatedOn).ToJsonProperty("createdOn");
       entity.Property(message => message.SentOn).ToJsonProperty("sentOn");
       entity.Property(message => message.RetryCount).ToJsonProperty("retryCount");
