@@ -12,7 +12,7 @@ public sealed class SagaPersistenceRegistrationTests
   [InlineData("EntityFramework")]
   [InlineData("Mongo")]
   [InlineData("Cosmos")]
-  public void AddFranzSagas_RegistersExactlyOneScopedRepositoryForSelectedProvider(string persistence)
+  public void AddFranzSagas_RegistersRepositoryOnlyForCoreOwnedProviders(string persistence)
   {
     var services = new ServiceCollection();
 
