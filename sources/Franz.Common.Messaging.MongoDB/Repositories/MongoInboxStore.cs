@@ -14,21 +14,23 @@ public sealed class MongoInboxStore : IInboxStore
 {
   private readonly IMongoCollection<ProcessedMessage> _collection;
 
-  public MongoInboxStore(IMongoDatabase db)
+  public MongoInboxStore(IMongoDatabase database)
   {
-    ArgumentNullException.ThrowIfNull(db);
-
-    _collection = db.GetCollection<ProcessedMessage>("ProcessedMessages");
-    _collection.Indexes.CreateOne(
-        new CreateIndexModel<ProcessedMessage>(
-            Builders<ProcessedMessage>.IndexKeys.Ascending(x => x.MessageId),
-            new CreateIndexOptions { Unique = true }));
+    ArgumentNullException.ThrowIfNull(database);
+    _collection = database.GetCollection<ProcessedMessage>("ProcessedMessages");
   }
+
+  internal Task InitializeIndexesAsync(CancellationToken cancellationToken)
+      => _collection.Indexes.CreateOneAsync(
+          new CreateIndexModel<ProcessedMessage>(
+              Builders<ProcessedMessage>.IndexKeys.Ascending(message => message.MessageId),
+              new CreateIndexOptions { Unique = true }),
+          cancellationToken: cancellationToken);
 
   public Task<bool> HasProcessedAsync(Guid messageId, CancellationToken ct = default)
   {
     ValidateMessageId(messageId);
-    return _collection.Find(x => x.MessageId == messageId).AnyAsync(ct);
+    return _collection.Find(message => message.MessageId == messageId).AnyAsync(ct);
   }
 
   /// <summary>
