@@ -6,7 +6,7 @@ using Franz.Common.Messaging.Storage;
 using Microsoft.Azure.Cosmos;
 using Microsoft.EntityFrameworkCore;
 
-namespace Franz.Common.AzureCosmosDB.Messaging;
+namespace Franz.Common.Messaging.AzureCosmosDB;
 
 /// <summary>
 /// Cosmos EF-backed inbox. Message identity is also the logical partition key,

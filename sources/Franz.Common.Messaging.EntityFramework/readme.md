@@ -38,10 +38,10 @@ Provider matching is case-insensitive because the value is lower-cased before th
 
 **Current implementation caveats:**
 - The exception text also lists Oracle, and `IsRelational` includes Oracle, but the switch has no Oracle branch. Oracle is therefore not selectable through this method as currently implemented.
-- The Mongo and Cosmos branches register the base `MongoDbContext` and `CosmosDbContextBase` types rather than using the generic `TDbContext` argument. Do not assume a custom generic context is registered by those branches.
+- The Mongo branch still registers the base `MongoDbContext` rather than using the generic `TDbContext` argument. The Cosmos branch requires `TDbContext` to derive from `CosmosDbContextBase` and registers that concrete context with the Cosmos infrastructure.
 - The `IHostEnvironment` parameter is not used by the implementation.
 
-For relational providers, the method additionally registers generic entity repositories and EF behaviors. The Mongo and Cosmos branches do not receive those EF-specific additions.
+For relational providers, the method additionally registers generic entity repositories and EF behaviors. The Mongo and Cosmos branches do not receive those EF-specific additions. Cosmos infrastructure registration includes its EF entity repositories, GUID v7 ID generator, and entity factory.
 
 ## Transaction filter
 

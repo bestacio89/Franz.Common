@@ -121,6 +121,67 @@ public sealed class FrameworkArchitectureTests
   }
 
   [Fact]
+  public void Cosmos_messaging_storage_must_be_owned_by_its_adapter_package()
+  {
+    var sourceRoot = Path.Combine(RepositoryRoot.Value, "sources");
+    var providerProjectPath = Path.Combine(
+      sourceRoot,
+      "Franz.Common.AzureCosmosDB",
+      "Franz.Common.AzureCosmosDB.csproj");
+    var messagingProjectPath = Path.Combine(
+      sourceRoot,
+      "Franz.Common.Messaging.AzureCosmosDB",
+      "Franz.Common.Messaging.AzureCosmosDB.csproj");
+
+    static HashSet<string> GetProjectReferences(string path)
+    {
+      return XDocument.Load(path)
+        .Descendants()
+        .Where(element => element.Name.LocalName == "ProjectReference")
+        .Select(element => (string?)element.Attribute("Include"))
+        .Where(include => !string.IsNullOrWhiteSpace(include))
+        .Select(include => Path.GetFileNameWithoutExtension(include!.Replace('\\', '/')))
+        .ToHashSet(StringComparer.Ordinal);
+    }
+
+    var providerReferences = GetProjectReferences(providerProjectPath);
+    var messagingReferences = GetProjectReferences(messagingProjectPath);
+
+    Assert.DoesNotContain("Franz.Common.Messaging", providerReferences);
+    Assert.Contains("Franz.Common.AzureCosmosDB", messagingReferences);
+    Assert.Contains("Franz.Common.Messaging", messagingReferences);
+
+    var misplacedFiles = new[]
+    {
+      "Messaging/CosmosMessagingDbContext.cs",
+      "Messaging/CosmosEfMessageStore.cs",
+      "Messaging/CosmosEfInboxStore.cs",
+      "Messaging/InboxRecord.cs"
+    };
+
+    Assert.All(misplacedFiles, relativePath =>
+      Assert.False(
+        File.Exists(Path.Combine(sourceRoot, "Franz.Common.AzureCosmosDB", relativePath)),
+        $"Messaging implementation '{relativePath}' must live in Franz.Common.Messaging.AzureCosmosDB."));
+  }
+
+  [Fact]
+  public void Cosmos_multi_database_registration_must_register_persistence_only()
+  {
+    var registrationPath = Path.Combine(
+      RepositoryRoot.Value,
+      "sources",
+      "Franz.Common.Http.EntityFramework",
+      "Extensions",
+      "MultiDatabaseServiceCollectionExtensions.cs");
+    var source = File.ReadAllText(registrationPath);
+
+    Assert.Contains("AddCosmosInfrastructure<TContext>", source);
+    Assert.DoesNotContain("AddFranzCosmosMessaging", source);
+    Assert.DoesNotContain("CosmosEfMessageStore", source);
+  }
+
+  [Fact]
   public void Grpc_core_must_not_reference_hosting_or_client_transport_implementations()
   {
     var projectPath = Path.Combine(

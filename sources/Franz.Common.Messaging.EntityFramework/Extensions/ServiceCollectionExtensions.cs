@@ -37,7 +37,7 @@ public static class ServiceCollectionExtensions
 
       // NoSQL providers
       "mongo" => services.AddMongoDbContext<MongoDbContext>(configuration),
-      "cosmos" => services.AddFranzCosmosDbContext<CosmosDbContextBase>(configuration),
+      "cosmos" => RegisterCosmosContext(services, configuration, typeof(TDbContext)),
 
       _ => throw new InvalidOperationException(
           $"Unsupported DB provider '{provider}'. " +
@@ -54,6 +54,29 @@ public static class ServiceCollectionExtensions
 
     return services;
   }
+
+  private static IServiceCollection RegisterCosmosContext(
+      IServiceCollection services,
+      IConfiguration configuration,
+      Type contextType)
+  {
+    if (!typeof(CosmosDbContextBase).IsAssignableFrom(contextType))
+      throw new InvalidOperationException(
+          $"Provider 'cosmos' requires a context inheriting from CosmosDbContextBase, " +
+          $"but '{contextType.Name}' does not.");
+
+    var registration = typeof(ServiceCollectionExtensions)
+        .GetMethod(nameof(AddCosmosContext), BindingFlags.NonPublic | BindingFlags.Static)!
+        .MakeGenericMethod(contextType);
+
+    return (IServiceCollection)registration.Invoke(null, new object[] { services, configuration })!;
+  }
+
+  private static IServiceCollection AddCosmosContext<TContext>(
+      IServiceCollection services,
+      IConfiguration configuration)
+      where TContext : CosmosDbContextBase
+      => services.AddCosmosInfrastructure<TContext>(configuration);
 
   private static bool IsRelational(string? provider)
       => provider is "mariadb" or "oracle" or "postgres" or "sqlserver";

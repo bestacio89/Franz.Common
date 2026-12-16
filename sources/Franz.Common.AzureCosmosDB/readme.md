@@ -1,10 +1,10 @@
 # Franz.Common.AzureCosmosDB
 
-> Azure Cosmos DB EF Core and native SDK integration for Franz persistence and messaging.
+> Azure Cosmos DB EF Core and native SDK integration for Franz persistence.
 
 ## Overview
 
-This package provides Cosmos-specific DbContext registration, EF entity repositories, native tenant-partitioned document repositories, and Cosmos-backed messaging stores. It is separate from the relational provider adapters.
+This package provides Cosmos-specific DbContext registration, EF entity repositories, and native tenant-partitioned document repositories. Messaging persistence is provided by the separate Franz.Common.Messaging.AzureCosmosDB adapter.
 
 ## Installation
 
@@ -43,14 +43,6 @@ builder.Services.AddCosmosTenantRepository<CustomerDocument>("customers");
 The target Cosmos container must use `/tenantId` as its partition-key path. The helper registers the concrete `CosmosTenantRepository<TDocument>`; resolve that concrete type or add an explicit interface mapping. The repository obtains the validated `ITenantExecutionContextAccessor` from the current scope and scopes operations to that tenant. This package does not create the tenant execution context; register it through the HTTP, messaging, or application-owned multi-tenancy integration used by the host. Documents use Cosmos-compatible lower-camel JSON names, including `id` and `tenantId`.
 
 This native repository is distinct from the EF Core `IEntityRepository<TEntity, TKey>` registration.
-
-## Cosmos messaging stores
-
-```csharp
-builder.Services.AddFranzCosmosMessaging(builder.Configuration);
-```
-
-This registers `CosmosMessagingDbContext` and the Cosmos EF implementations of `IMessageStore` and `IInboxStore`. The package owns Cosmos-specific store mapping; transport hosting remains in the relevant messaging-hosting package.
 
 ## Configuration
 

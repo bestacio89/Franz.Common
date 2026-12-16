@@ -15,6 +15,7 @@
     <Project Path="sources/Franz.Common.Annotations/Franz.Common.Annotations.csproj" />
     <Project Path="sources/Franz.Common.Aras/Franz.Common.Aras.csproj" />
     <Project Path="sources/Franz.Common.AzureCosmosDB/Franz.Common.AzureCosmosDB.csproj" />
+    <Project Path="sources/Franz.Common.Messaging.AzureCosmosDB/Franz.Common.Messaging.AzureCosmosDB.csproj" />
     <Project Path="sources/Franz.Common.Bootstrap/Franz.Common.Bootstrap.csproj" />
     <Project Path="sources/Franz.Common.Business/Franz.Common.Business.csproj" />
     <Project Path="sources/Franz.Common.Caching/Franz.Common.Caching.csproj" />
@@ -86,6 +87,7 @@
     <Project Path="tests/Franz.Common.Caching.Testing/Franz.Common.Caching.Tests.csproj" />
     <Project Path="tests/Franz.Common.Entity.Tests/Franz.Common.EntityFramework.Tests.csproj" />
     <Project Path="tests/Franz.Common.EntityFramework.AzureCosmosDB/Franz.Common.AzureCosmosDB.Tests.csproj" />
+    <Project Path="tests/Franz.Common.Messaging.AzureCosmosDB/Franz.Common.Messaging.AzureCosmosDB.Tests.csproj" />
     <Project Path="tests/Franz.Common.EntityFramework.Oracle.Tests/Franz.Common.EntityFramework.Oracle.Tests.csproj" />
     <Project Path="tests/Franz.Common.EntityFramework.Postgres.Tests/Franz.Common.EntityFramework.Postgres.Tests.csproj" />
     <Project Path="tests/Franz.Common.EntityFramework.MariaDB.Tests/Franz.Common.EntityFramework.MariaDB.Tests.csproj" />
