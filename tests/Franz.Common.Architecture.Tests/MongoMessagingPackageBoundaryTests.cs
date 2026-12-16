@@ -1,8 +1,7 @@
-using FluentAssertions;
 using Franz.Common.Messaging.Sagas.Configuration;
 using Franz.Common.MongoDB;
 
-namespace Franz.Common.Messaging.MongoDB.Tests;
+namespace Franz.Common.Architecture.Tests.Policies;
 
 public sealed class MongoMessagingPackageBoundaryTests
 {
@@ -11,8 +10,7 @@ public sealed class MongoMessagingPackageBoundaryTests
   {
     var references = typeof(MongoDbContext).Assembly.GetReferencedAssemblies();
 
-    references.Select(reference => reference.Name)
-        .Should().NotContain("Franz.Common.Messaging");
+    Assert.DoesNotContain(references, reference => reference.Name == "Franz.Common.Messaging");
   }
 
   [Fact]
@@ -20,7 +18,6 @@ public sealed class MongoMessagingPackageBoundaryTests
   {
     var references = typeof(FranzSagaServiceCollectionExtensions).Assembly.GetReferencedAssemblies();
 
-    references.Select(reference => reference.Name)
-        .Should().NotContain("MongoDB.Driver");
+    Assert.DoesNotContain(references, reference => reference.Name == "MongoDB.Driver");
   }
 }
