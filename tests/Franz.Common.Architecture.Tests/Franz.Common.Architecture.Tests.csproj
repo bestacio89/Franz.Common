@@ -30,6 +30,8 @@
     <ProjectReference Include="../../sources/Franz.Common.Mediator/Franz.Common.Mediator.csproj" />
     <ProjectReference Include="../../sources/Franz.Common.Messaging/Franz.Common.Messaging.csproj" />
     <ProjectReference Include="../../sources/Franz.Common.Messaging.AzureCosmosDB/Franz.Common.Messaging.AzureCosmosDB.csproj" />
+    <ProjectReference Include="../../sources/Franz.Common.Messaging.MongoDB/Franz.Common.Messaging.MongoDB.csproj" />
+    <ProjectReference Include="../../sources/Franz.Common.MongoDB/Franz.Common.MongoDB.csproj" />
     <ProjectReference Include="../../sources/Franz.Common.MultiTenancy/Franz.Common.MultiTenancy.csproj" />
     <ProjectReference Include="../../sources/Franz.Common.Serialization/Franz.Common.Serialization.csproj" />
   </ItemGroup>

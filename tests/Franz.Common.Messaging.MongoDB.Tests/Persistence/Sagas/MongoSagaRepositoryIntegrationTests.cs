@@ -1,4 +1,5 @@
 using Franz.Common.Messaging.Messages;
+using Franz.Common.MongoDB.Extensions;
 using FluentAssertions;
 using Franz.Common.Messaging.Sagas.Abstractions;
 using Franz.Common.Messaging.Sagas.Configuration;
@@ -205,8 +206,8 @@ public sealed class MongoSagaRepositoryIntegrationTests : IAsyncLifetime
   [Fact]
   public async Task OutboxClaims_AreExclusiveAndExpiredLeasesCanBeReclaimed()
   {
-    await _database.GetCollection<MongoDB.Bson.BsonDocument>("sagaOutbox")
-        .DeleteManyAsync(MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Empty);
+    await _database.GetCollection<global::MongoDB.Bson.BsonDocument>("sagaOutbox")
+        .DeleteManyAsync(global::MongoDB.Driver.Builders<global::MongoDB.Bson.BsonDocument>.Filter.Empty);
 
     await using var unitOfWorkA = new MongoSagaUnitOfWork(_database);
     await using var unitOfWorkB = new MongoSagaUnitOfWork(_database);
@@ -240,8 +241,8 @@ public sealed class MongoSagaRepositoryIntegrationTests : IAsyncLifetime
   [Fact]
   public async Task ScheduledOutboxMessages_AreRecoveredAfterSessionRestartAndDueTime()
   {
-    await _database.GetCollection<MongoDB.Bson.BsonDocument>("sagaOutbox")
-        .DeleteManyAsync(MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Empty);
+    await _database.GetCollection<global::MongoDB.Bson.BsonDocument>("sagaOutbox")
+        .DeleteManyAsync(global::MongoDB.Driver.Builders<global::MongoDB.Bson.BsonDocument>.Filter.Empty);
 
     var sagaId = Guid.CreateVersion7();
     var messageId = Guid.CreateVersion7();
@@ -310,6 +311,7 @@ public sealed class MongoSagaRepositoryIntegrationTests : IAsyncLifetime
       options.Persistence = "Mongo";
       options.EnableAuditing = true;
     });
+    services.AddFranzMongoSagaPersistence();
 
     await using var provider = services.BuildServiceProvider();
     await using var scope = provider.CreateAsyncScope();
@@ -321,9 +323,9 @@ public sealed class MongoSagaRepositoryIntegrationTests : IAsyncLifetime
     await store.WriteAsync(CreateAuditRecord(DateTimeOffset.UtcNow.AddDays(-10)));
     await unitOfWork.RollbackAsync();
 
-    var collection = _database.GetCollection<MongoDB.Bson.BsonDocument>("sagaAudit");
+    var collection = _database.GetCollection<global::MongoDB.Bson.BsonDocument>("sagaAudit");
     (await collection.CountDocumentsAsync(
-        MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Empty)).Should().Be(0);
+        global::MongoDB.Driver.Builders<global::MongoDB.Bson.BsonDocument>.Filter.Empty)).Should().Be(0);
 
     await unitOfWork.BeginAsync();
     await store.WriteAsync(CreateAuditRecord(DateTimeOffset.UtcNow.AddDays(-10)));
@@ -334,12 +336,12 @@ public sealed class MongoSagaRepositoryIntegrationTests : IAsyncLifetime
     (await store.DeleteExpiredAsync(DateTimeOffset.UtcNow.AddDays(-1), batchSize: 1))
         .Should().Be(1);
     (await collection.CountDocumentsAsync(
-        MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Empty)).Should().Be(2);
+        global::MongoDB.Driver.Builders<global::MongoDB.Bson.BsonDocument>.Filter.Empty)).Should().Be(2);
 
     (await store.DeleteExpiredAsync(DateTimeOffset.UtcNow.AddDays(-1), batchSize: 1))
         .Should().Be(1);
     (await collection.CountDocumentsAsync(
-        MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Empty)).Should().Be(1);
+        global::MongoDB.Driver.Builders<global::MongoDB.Bson.BsonDocument>.Filter.Empty)).Should().Be(1);
   }
 
   private static SagaAuditRecord CreateAuditRecord(DateTimeOffset timestamp)

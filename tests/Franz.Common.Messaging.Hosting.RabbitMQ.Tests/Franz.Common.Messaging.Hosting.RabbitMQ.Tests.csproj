@@ -35,6 +35,7 @@
     <ProjectReference Include="..\..\sources\Franz.Common.Messaging.RabbitMQ\Franz.Common.Messaging.RabbitMQ.csproj" />
     <ProjectReference Include="..\..\sources\Franz.Common.Messaging\Franz.Common.Messaging.csproj" />
     <ProjectReference Include="..\..\sources\Franz.Common.MongoDB\Franz.Common.MongoDB.csproj" />
+    <ProjectReference Include="..\..\sources\Franz.Common.Messaging.MongoDB\Franz.Common.Messaging.MongoDB.csproj" />
   </ItemGroup>
 
   <ItemGroup>

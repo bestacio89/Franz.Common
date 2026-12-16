@@ -12,7 +12,6 @@ using Franz.Common.Messaging.Sagas.Persistence;
 using Franz.Common.Messaging.Sagas.Persistence.Cosmos;
 using Franz.Common.Messaging.Sagas.Persistence.EntityFramework;
 using Franz.Common.Messaging.Sagas.Persistence.Memory;
-using Franz.Common.Messaging.Sagas.Persistence.Mongo;
 using Franz.Common.Messaging.Sagas.Persistence.Serializer;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -78,7 +77,9 @@ public static class FranzSagaServiceCollectionExtensions
     services.TryAddTransient<SagaOrchestrator>();
     services.TryAddScoped<ISagaStateSerializer, JsonSagaStateSerializer>();
 
-    RegisterPersistenceAdapter(services, options.Persistence);
+    // MongoDB persistence is registered by Franz.Common.Messaging.MongoDB.
+    if (!options.Persistence.Equals("Mongo", StringComparison.OrdinalIgnoreCase))
+      RegisterPersistenceAdapter(services, options.Persistence);
 
     services.TryAddEnumerable(
         ServiceDescriptor.Singleton<ISagaAuditSink, DefaultSagaAuditSink>());
@@ -132,16 +133,6 @@ public static class FranzSagaServiceCollectionExtensions
         services.AddScoped<IInboxStore, EfSagaInboxStore>();
         services.AddScoped<IMessageStore, EfSagaMessageStore>();
         RegisterAuditStore<EfSagaAuditStore>(services);
-        break;
-
-      case "MONGO":
-        RegisterRepository<MongoSagaRepository>(services);
-        services.TryAddScoped<MongoSagaUnitOfWork>();
-        services.AddScoped<Franz.Common.Mediator.Pipelines.Core.IUnitOfWork>(
-            provider => provider.GetRequiredService<MongoSagaUnitOfWork>());
-        services.AddScoped<IInboxStore, MongoSagaInboxStore>();
-        services.AddScoped<IMessageStore, MongoSagaMessageStore>();
-        RegisterAuditStore<MongoSagaAuditStore>(services);
         break;
 
       case "COSMOS":
