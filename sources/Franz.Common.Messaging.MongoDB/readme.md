@@ -1,6 +1,10 @@
 # Franz.Common.Messaging.MongoDB
 
-MongoDB-backed messaging inbox/outbox and Saga persistence. This package owns MongoDB-specific messaging infrastructure and can be used independently. `Franz.Common.MongoDB` remains an optional domain-persistence provider.
+> MongoDB messaging adapter for Franz.Common, providing inbox, outbox and Saga persistence.
+
+## Overview
+
+This package owns MongoDB-specific messaging infrastructure and can be used independently. `Franz.Common.MongoDB` remains an optional domain-persistence provider. It implements the provider-neutral messaging and Saga contracts while keeping MongoDB driver details outside the domain persistence package and Saga orchestration package.
 
 ## Installation
 
