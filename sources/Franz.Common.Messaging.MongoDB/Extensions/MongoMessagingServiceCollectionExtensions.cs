@@ -6,6 +6,7 @@ using Franz.Common.Messaging.Sagas.Logging;
 using Franz.Common.Messaging.Sagas.Persistence;
 using Franz.Common.Messaging.Sagas.Persistence.Mongo;
 using Franz.Common.Messaging.Sagas.Persistence.Serializer;
+using Franz.Common.MongoDB.Infrastructure;
 using Franz.Common.MongoDB.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
