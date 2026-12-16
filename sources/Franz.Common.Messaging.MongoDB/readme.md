@@ -1,12 +1,14 @@
 # Franz.Common.Messaging.MongoDB
 
-MongoDB-backed messaging inbox/outbox and Saga persistence. This package owns MongoDB-specific messaging infrastructure; `Franz.Common.MongoDB` remains a domain persistence provider.
+MongoDB-backed messaging inbox/outbox and Saga persistence. This package owns MongoDB-specific messaging infrastructure and can be used independently. `Franz.Common.MongoDB` remains an optional domain-persistence provider.
 
 ## Installation
 
 ```bash
-dotnet add package Franz.Common.MongoDB
 dotnet add package Franz.Common.Messaging.MongoDB
+
+# Only when the service also uses MongoDB domain persistence:
+dotnet add package Franz.Common.MongoDB
 ```
 
 ## General inbox/outbox registration
