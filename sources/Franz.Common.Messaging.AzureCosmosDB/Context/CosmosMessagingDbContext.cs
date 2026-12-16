@@ -12,7 +12,7 @@ namespace Franz.Common.Messaging.AzureCosmosDB;
 /// <summary>
 /// Cosmos EF Core context for the messaging outbox and inbox stores.
 /// </summary>
-public sealed class CosmosMessagingDbContext : CosmosDbContextBase
+public class CosmosMessagingDbContext : CosmosDbContextBase
 {
   public CosmosMessagingDbContext(
     DbContextOptions<CosmosMessagingDbContext> options,

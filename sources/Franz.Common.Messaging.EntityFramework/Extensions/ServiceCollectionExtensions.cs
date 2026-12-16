@@ -1,3 +1,4 @@
+using System.Reflection;
 using Franz.Common.EntityFramework;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

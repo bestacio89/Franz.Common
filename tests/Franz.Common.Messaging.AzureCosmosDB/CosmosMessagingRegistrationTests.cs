@@ -53,16 +53,16 @@ public sealed class CosmosMessagingRegistrationTests
 
   private static IConfiguration CreateConfiguration()
   {
-    return new ConfigurationBuilder()
-      .AddInMemoryCollection(new Dictionary<string, string?>
-      {
-        ["Cosmos:Enabled"] = "false",
-        ["Cosmos:AccountEndpoint"] = "https://localhost:8081/",
-        ["Cosmos:AccountKey"] = "integration-test-key",
-        ["Cosmos:DatabaseName"] = "messaging-tests",
-        ["Cosmos:Messaging:ContainerName"] = "MessagingRecords",
-        ["Cosmos:Messaging:RetentionDays"] = "14"
-      })
-      .Build();
+    var configuration = new ConfigurationManager
+    {
+      ["Cosmos:Enabled"] = "false",
+      ["Cosmos:AccountEndpoint"] = "https://localhost:8081/",
+      ["Cosmos:AccountKey"] = "integration-test-key",
+      ["Cosmos:DatabaseName"] = "messaging-tests",
+      ["Cosmos:Messaging:ContainerName"] = "MessagingRecords",
+      ["Cosmos:Messaging:RetentionDays"] = "14"
+    };
+
+    return configuration;
   }
 }
