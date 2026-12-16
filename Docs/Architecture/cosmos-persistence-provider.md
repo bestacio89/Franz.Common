@@ -170,19 +170,24 @@ execution batch.
 
 ```mermaid
 flowchart LR
-    COMMON["Franz.Common.Business / EntityFramework / MultiTenancy"]
-    COSMOS["Franz.Common.AzureCosmosDB"]
-    MSG["Franz.Common.Messaging.* Cosmos adapter"]
     APP["Franz application"]
+    COMMON["Franz.Common contracts"]
+    COSMOS["Franz.Common.AzureCosmosDB"]
+    MSG["Franz.Common.Messaging.AzureCosmosDB"]
+    SAGAS["Franz.Common.Messaging.Sagas"]
 
     APP --> COMMON
     APP --> COSMOS
+    APP --> MSG
+    APP --> SAGAS
     COSMOS --> COMMON
     MSG --> COSMOS
-    APP --> MSG
+    MSG --> COMMON
+    SAGAS --> COMMON
+    SAGAS -. "Cosmos Saga persistence remains embedded; CDB follow-up" .-> COSMOS
 ```
 
-The target dependency direction is from provider adapters to reusable framework contracts. The eventual extraction of messaging-specific Cosmos stores from the provider is a separate migration checkpoint; it must preserve existing messaging behavior and avoid a breaking package transition.
+The general Cosmos inbox/outbox adapter is owned by `Franz.Common.Messaging.AzureCosmosDB`; the provider package does not depend on messaging. Cosmos Saga persistence is not yet fully extracted: its provider-specific implementation remains in `Franz.Common.Messaging.Sagas`, which still references the Cosmos provider. Track that as a separate CDB Saga-adapter checkpoint.
 
 ## Qualification requirements
 
