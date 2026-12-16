@@ -65,6 +65,7 @@
     <Project Path="sources/Franz.Common.Messaging.MultiTenancy/Franz.Common.Messaging.MultiTenancy.csproj" />
     <Project Path="sources/Franz.Common.Messaging.RabbitMQ/Franz.Common.Messaging.RabbitMQ.csproj" />
     <Project Path="sources/Franz.Common.Messaging.Sagas/Franz.Common.Messaging.Sagas.csproj" />
+    <Project Path="sources/Franz.Common.Messaging.MongoDB/Franz.Common.Messaging.MongoDB.csproj" />
     <Project Path="sources/Franz.Common.Messaging/Franz.Common.Messaging.csproj" />
     <Project Path="sources/Franz.Common.MongoDB/Franz.Common.MongoDB.csproj" />
     <Project Path="sources/Franz.Common.MultiTenancy/Franz.Common.MultiTenancy.csproj" />
@@ -108,6 +109,7 @@
     <Project Path="tests/Franz.Common.Messaging.RabbitMQ.Tests/Franz.Common.Messaging.RabbitMQ.Tests.csproj" />
     <Project Path="tests/Franz.Common.Messaging.Tests/Franz.Common.Messaging.Tests.csproj" />
     <Project Path="tests/Franz.Common.Messaging.Sagas.Tests/Franz.Common.Messaging.Sagas.Tests.csproj" />
+    <Project Path="tests/Franz.Common.Messaging.MongoDB.Tests/Franz.Common.Messaging.MongoDB.Tests.csproj" />
     <Project Path="tests/Franz.Common.Grpc.Tests/Franz.Common.Grpc.Tests.csproj" />
     <Project Path="tests/Franz.Common.SSO.Tests/Franz.Common.SSO.Tests.csproj" />
   </Folder>
