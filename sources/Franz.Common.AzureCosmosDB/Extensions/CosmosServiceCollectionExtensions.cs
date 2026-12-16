@@ -125,6 +125,7 @@ public static class CosmosServiceCollectionExtensions
         new CosmosClientOptions
         {
           ConnectionMode = ConnectionMode.Gateway,
+          AllowBulkExecution = options.EnableBulkExecution,
           Serializer = new TenantDocumentCosmosSerializer(
             new JsonSerializerOptions(JsonSerializerDefaults.Web)),
           HttpClientFactory = () =>

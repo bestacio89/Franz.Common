@@ -98,6 +98,25 @@ sequenceDiagram
 | Unit of work | Expose only guarantees supported by the actual Cosmos container and partition boundary |
 | Native document operations | Provide explicit SDK capabilities for continuation tokens, request charge, ETags, point reads and transactional batches |
 
+## Native SDK capability surface
+
+`CosmosTenantRepository<TDocument>` is an explicit, tenant-scoped extension for
+operations that need direct Azure Cosmos SDK behavior. It provides point reads,
+single-page continuation-token queries, ETag conditional replacement/deletion,
+multi-item reads, request-charge/activity metadata, and transactional batches.
+Every operation obtains its partition key from the validated tenant execution
+context; callers cannot select an arbitrary tenant partition.
+
+Transactional batches execute atomically only inside the repository's configured
+container and current tenant partition. A failed batch returns its HTTP status,
+request charge and activity ID so callers can inspect the provider result. It does
+not translate Cosmos transactions into relational transaction semantics.
+
+SDK bulk execution is opt-in through `Cosmos:EnableBulkExecution`. When enabled,
+the shared `CosmosClient` uses the SDK bulk scheduler for concurrent item
+operations. It does not create cross-partition atomicity and should be enabled
+only after workload-specific throughput and latency qualification.
+
 ## Cosmos-specific invariants
 
 1. Tenant-owned entities use the tenant identity as a partition-key component. Writes must reject a document whose tenant differs from the validated execution context.
