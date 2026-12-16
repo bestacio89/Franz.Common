@@ -1,6 +1,5 @@
 ﻿#nullable enable
 using Franz.Common.AzureCosmosDB.Context;
-using Franz.Common.AzureCosmosDB.Messaging;
 using Franz.Common.AzureCosmosDB.Options;
 using Franz.Common.AzureCosmosDB.Repositories;
 using Franz.Common.Business.Domain;
@@ -9,7 +8,6 @@ using Franz.Common.Business.Events;
 using Franz.Common.Business.Domain.IdGenerators;
 using Franz.Common.Business.Repositories;
 using Franz.Common.DependencyInjection.Extensions;
-using Franz.Common.Messaging.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.Configuration;
@@ -172,34 +170,6 @@ public static class CosmosServiceCollectionExtensions
 
     services.AddSingleton<IIdGenerator<Guid>, GuidV7Generator>();
     services.AddTransient(typeof(IEntityFactory<,>), typeof(EntityFactory<,>));
-
-    return services;
-  }
-
-  public static IServiceCollection AddFranzCosmosMessaging(
-      this IServiceCollection services,
-      IConfiguration configuration,
-      bool validateOnStart = true)
-  {
-    ArgumentNullException.ThrowIfNull(configuration);
-
-    services.ConfigureCosmosOptions(configuration, validateOnStart);
-
-    services.AddDbContext<CosmosMessagingDbContext>((sp, options) =>
-    {
-      var cosmos = sp.GetRequiredService<IOptions<CosmosOptions>>().Value;
-      if (!cosmos.Enabled) return;
-
-      options.UseCosmos(
-          cosmos.AccountEndpoint,
-          cosmos.AccountKey,
-          cosmos.DatabaseName,
-          cosmosBuilder => ConfigureCosmosProvider(cosmosBuilder, cosmos)
-      );
-    });
-
-    services.AddScoped<IMessageStore, CosmosEfMessageStore>();
-    services.AddScoped<IInboxStore, CosmosEfInboxStore>();
 
     return services;
   }

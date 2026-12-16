@@ -1,5 +1,4 @@
-﻿using Franz.Common.AzureCosmosDB.Configuration;
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace Franz.Common.AzureCosmosDB.Options;
 
@@ -46,5 +45,4 @@ public sealed class CosmosOptions
   [Range(400, 1000000)]
   public int? DatabaseThroughput { get; set; }
 
-  public CosmosMessagingOptions Messaging { get; set; } = new();
 }

@@ -39,6 +39,7 @@ The repository contains independently packaged components. The following groups 
 | Messaging | `Franz.Common.Messaging`, `Franz.Common.Messaging.Hosting`, `Franz.Common.Messaging.Kafka`, `Franz.Common.Messaging.RabbitMQ` | Broker-neutral message contracts, transport integrations and hosted listeners |
 | Saga orchestration | `Franz.Common.Messaging.Sagas` | Saga lifecycle, inbound event handling, retries, audit and persistence adapters |
 | Persistence | `Franz.Common.EntityFramework`, provider-specific EF packages, `Franz.Common.MongoDB`, `Franz.Common.AzureCosmosDB` | Relational and document persistence integrations |
+| Messaging persistence | `Franz.Common.Messaging.EntityFramework`, `Franz.Common.Messaging.AzureCosmosDB` | Provider-specific inbox and outbox stores over messaging contracts |
 | HTTP and RPC | `Franz.Common.Http.*`, `Franz.Common.Grpc`, `Franz.Common.Grpc.AspNetCore` | HTTP pipeline, clients, identity, multi-tenancy and gRPC boundaries |
 | Platform services | `Franz.Common.Caching`, `Franz.Common.MultiTenancy`, `Franz.Common.Identity`, `Franz.Common.SSO`, `Franz.Common.Logging` | Caching, tenant context, identity and operational concerns |
 | Testing | `Franz.Common.Testing` | Reusable test support outside production runtime packages |

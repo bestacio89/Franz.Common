@@ -1,6 +1,6 @@
 ﻿using System.Reflection;
 using Franz.Common.AzureCosmosDB.Context;
-using Franz.Common.AzureCosmosDB.Messaging;
+using Franz.Common.AzureCosmosDB.Extensions;
 using Franz.Common.EntityFramework;
 using Franz.Common.EntityFramework.Extensions;
 using Franz.Common.EntityFramework.MariaDB.Extensions;
@@ -60,20 +60,28 @@ public static class MultiDatabaseServiceCollectionExtensions
 
       // --- Cosmos ---
       case "cosmos":
-        if (!typeof(CosmosEfMessageStore).IsAssignableFrom(contextType))
+        if (!typeof(CosmosDbContextBase).IsAssignableFrom(contextType))
           throw new InvalidOperationException(
-              $"Provider 'cosmos' requires a context inheriting from AzureCosmosStore, " +
+              $"Provider 'cosmos' requires a context inheriting from CosmosDbContextBase, " +
               $"but '{contextType.Name}' does not.");
 
-        var addCosmos = typeof(Franz.Common.AzureCosmosDB.Extensions.CosmosServiceCollectionExtensions)
-            .GetMethod("AddFranzCosmosMessaging")
-            ?.MakeGenericMethod(contextType);
-        addCosmos?.Invoke(null, new object[] { services, section });
+        var addCosmos = typeof(MultiDatabaseServiceCollectionExtensions)
+            .GetMethod(nameof(CallCosmosRegistration), BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(contextType);
+        addCosmos.Invoke(null, new object[] { services, section });
         break;
 
       default:
         throw new InvalidOperationException($"Unsupported provider '{provider}'.");
     }
+  }
+
+  private static void CallCosmosRegistration<TContext>(
+      IServiceCollection services,
+      IConfiguration config)
+      where TContext : CosmosDbContextBase
+  {
+    services.AddCosmosInfrastructure<TContext>(config);
   }
 
   private static void CallRelationalRegistration<TContext>(

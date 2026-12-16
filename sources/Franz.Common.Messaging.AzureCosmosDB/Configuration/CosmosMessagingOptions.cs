@@ -1,9 +1,6 @@
-﻿using System;
-using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
-using System.Text;
 
-namespace Franz.Common.AzureCosmosDB.Configuration;
+namespace Franz.Common.Messaging.AzureCosmosDB.Configuration;
 
 public sealed class CosmosMessagingOptions
 {
