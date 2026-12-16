@@ -4,7 +4,7 @@ using Franz.Common.Messaging.Messages;
 using Franz.Common.Messaging.Storage;
 using Microsoft.EntityFrameworkCore;
 
-namespace Franz.Common.AzureCosmosDB.Messaging;
+namespace Franz.Common.Messaging.AzureCosmosDB;
 
 public class CosmosEfMessageStore : IMessageStore
 {

@@ -6,7 +6,7 @@ using Franz.Common.Messaging.Storage;
 using Microsoft.Azure.Cosmos;
 using Microsoft.EntityFrameworkCore;
 
-namespace Franz.Common.AzureCosmosDB.Messaging;
+namespace Franz.Common.Messaging.AzureCosmosDB;
 
 /// <summary>
 /// Cosmos EF-backed inbox. Message identity is also the logical partition key,
@@ -21,12 +21,17 @@ public sealed class CosmosEfInboxStore : IInboxStore
     _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
   }
 
-  public Task<bool> HasProcessedAsync(Guid messageId, CancellationToken ct = default)
+  public async Task<bool> HasProcessedAsync(Guid messageId, CancellationToken ct = default)
   {
     ValidateMessageId(messageId);
-    return _dbContext.InboxRecords
-        .AsNoTracking()
-        .AnyAsync(record => record.MessageId == messageId, ct);
+
+    // Cosmos point reads require both the document id and partition key.
+    // The inbox uses MessageId for both, avoiding unsupported LINQ translation.
+    var record = await _dbContext.InboxRecords
+      .FindAsync([messageId], ct)
+      .ConfigureAwait(false);
+
+    return record is not null;
   }
 
   public async Task<bool> TryRegisterAsync(Guid messageId, CancellationToken ct = default)

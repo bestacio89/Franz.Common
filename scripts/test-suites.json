@@ -13,7 +13,8 @@
         "tests/Franz.Common.MongoDB.Tests/Franz.Common.MongoDB.Tests.csproj"
       ],
       "isolatedProjects": [
-        "tests/Franz.Common.EntityFramework.AzureCosmosDB/Franz.Common.AzureCosmosDB.Tests.csproj"
+        "tests/Franz.Common.EntityFramework.AzureCosmosDB/Franz.Common.AzureCosmosDB.Tests.csproj",
+        "tests/Franz.Common.Messaging.AzureCosmosDB/Franz.Common.Messaging.AzureCosmosDB.Tests.csproj"
       ]
     },
     "messaging": {
