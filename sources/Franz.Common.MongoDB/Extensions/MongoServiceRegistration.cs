@@ -3,6 +3,7 @@ using Franz.Common.Business.Domain;
 using Franz.Common.Business.Events;
 using Franz.Common.Mediator.Messages;
 using Franz.Common.MultiTenancy;
+using Franz.Common.MongoDB.Configuration;
 using Franz.Common.MongoDB.Repositories.Contracts;
 using Franz.Common.MongoDB.Repositories.Implementations;
 using Franz.Common.MongoDB.Repositories;
@@ -18,45 +19,57 @@ namespace Franz.Common.MongoDB.Extensions;
 public static class MongoServiceCollectionExtensions
 {
   /// <summary>
-  /// Registers a MongoDB context of type <typeparamref name="TContext"/> in the service collection.
+  /// Registers a MongoDB context of type <typeparamref name="TContext"/> and binds
+  /// its base-context options from the <c>MongoDb</c> configuration section.
   /// </summary>
   /// <typeparam name="TContext">The MongoDB context type derived from <see cref="MongoDbContext"/>.</typeparam>
   /// <param name="services">The service collection.</param>
-  /// <param name="configuration">The application configuration containing the "MongoDb" section.</param>
+  /// <param name="configuration">The application configuration containing the <c>MongoDb</c> section.</param>
   /// <returns>The modified service collection.</returns>
   /// <exception cref="InvalidOperationException">
-  /// Thrown if required configuration values (ConnectionString or DatabaseName) are missing.
+  /// Thrown if the connection string or database name is missing.
   /// </exception>
   public static IServiceCollection AddMongoDbContext<TContext>(
       this IServiceCollection services,
       IConfiguration configuration)
       where TContext : MongoDbContext
   {
+    ArgumentNullException.ThrowIfNull(services);
+    ArgumentNullException.ThrowIfNull(configuration);
+
     var mongoDbSection = configuration.GetSection("MongoDb");
-    var connectionString = mongoDbSection.GetValue<string>("ConnectionString");
-    var databaseName = mongoDbSection.GetValue<string>("DatabaseName");
+    var connectionString = mongoDbSection["ConnectionString"];
+    var databaseName = mongoDbSection["DatabaseName"];
+    var collectionName = mongoDbSection["Collection"];
 
     if (string.IsNullOrWhiteSpace(connectionString))
     {
-      throw new InvalidOperationException("MongoDB connection string is not configured. Please set 'MongoDb:ConnectionString' in configuration.");
+      throw new InvalidOperationException(
+          "MongoDB connection string is not configured. Please set 'MongoDb:ConnectionString' in configuration.");
     }
 
     if (string.IsNullOrWhiteSpace(databaseName))
     {
-      throw new InvalidOperationException("MongoDB database name is not configured. Please set 'MongoDb:DatabaseName' in configuration.");
+      throw new InvalidOperationException(
+          "MongoDB database name is not configured. Please set 'MongoDb:DatabaseName' in configuration.");
     }
 
-    // Register MongoClient as a singleton (thread-safe, recommended by MongoDB docs)
+    // MongoClient is thread-safe and intended to be shared for the application lifetime.
     services.AddSingleton<IMongoClient>(_ => new MongoClient(connectionString));
 
-    // Register IMongoDatabase as scoped per request
+    // Keep database lifetime scoped while sharing the singleton client.
     services.AddScoped<IMongoDatabase>(sp =>
+        sp.GetRequiredService<IMongoClient>().GetDatabase(databaseName));
+
+    // MongoDbContext consumes IOptions<MongoDBConfig>; map DatabaseName explicitly
+    // because the public configuration key differs from the options property name.
+    services.Configure<MongoDBConfig>(options =>
     {
-      var client = sp.GetRequiredService<IMongoClient>();
-      return client.GetDatabase(databaseName);
+      options.ConnectionString = connectionString;
+      options.Database = databaseName;
+      options.Collection = collectionName;
     });
 
-    // Register the custom context
     services.AddScoped<TContext>();
 
     return services;
