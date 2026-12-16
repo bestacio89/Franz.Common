@@ -14,23 +14,15 @@ dotnet add package Franz.Common.MongoDB
 
 ## Register a Mongo context
 
-The registration helper reads `MongoDb:ConnectionString` and `MongoDb:DatabaseName`, registers `IMongoClient` as a singleton, registers `IMongoDatabase` and the concrete context as scoped services:
+`AddMongoDbContext<TContext>` reads `MongoDb:ConnectionString`, `MongoDb:DatabaseName`, and the optional `MongoDb:Collection` setting. It registers a singleton `IMongoClient`, a scoped `IMongoDatabase`, binds `MongoDBConfig` for the base context, and registers the concrete context as scoped:
 
 ```csharp
 using Franz.Common.MongoDB.Extensions;
-using Franz.Common.MongoDB.Configuration;
 
-var mongoSection = builder.Configuration.GetSection("MongoDb");
-builder.Services.Configure<MongoDBConfig>(options =>
-{
-    options.ConnectionString = mongoSection["ConnectionString"];
-    options.Database = mongoSection["DatabaseName"];
-    options.Collection = mongoSection["Collection"];
-});
 builder.Services.AddMongoDbContext<ApplicationMongoContext>(builder.Configuration);
 ```
 
-The explicit `Configure<MongoDBConfig>` mapping is required when the context derives from `MongoDbContext`, because that base context consumes `IOptions<MongoDBConfig>` and reads its `Database` property. `AddMongoDbContext` reads `MongoDb:ConnectionString` and `MongoDb:DatabaseName` for client/database registration but does not bind `MongoDBConfig`; the options mapping must translate `DatabaseName` to `Database` as shown.
+The `MongoDbContext` base class consumes `IOptions<MongoDBConfig>`. Registration maps `MongoDb:DatabaseName` to `MongoDBConfig.Database`, so consumers no longer need a separate `Configure<MongoDBConfig>` call.
 
 ```json
 {
@@ -41,6 +33,8 @@ The explicit `Configure<MongoDBConfig>` mapping is required when the context der
   }
 }
 ```
+
+The collection setting is optional because repositories select their collection explicitly. Store connection strings in a secret manager.
 
 ## Tenant-aware native repositories
 
@@ -72,7 +66,7 @@ builder.Services.AddMongoMessageStore(
 
 The helper registers Mongo client/database instances, `IMessageStore`, and `IInboxStore` as singletons. It takes the connection string and database name directly; configure those values explicitly at the registration call. This messaging-store registration is not tenant-scoped by the helper.
 
-Use a secret manager for connection strings. Do not reuse tenant-scoped DbContexts or repository scopes across tenant execution boundaries.
+Do not reuse tenant-scoped contexts or repository scopes across tenant execution boundaries.
 
 ## License
 
