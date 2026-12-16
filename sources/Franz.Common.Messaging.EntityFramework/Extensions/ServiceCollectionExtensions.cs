@@ -38,7 +38,7 @@ public static class ServiceCollectionExtensions
       // NoSQL providers
       "mongo" => services.AddMongoDbContext<MongoDbContext>(configuration),
       "cosmos" => throw new InvalidOperationException(
-          "Cosmos contexts require the strongly typed AddCosmosDatabase<TContext> registration method."),
+          "Use AddCosmosInfrastructure<TContext> from Franz.Common.AzureCosmosDB.Extensions for Cosmos contexts."),
 
       _ => throw new InvalidOperationException(
           $"Unsupported DB provider '{provider}'. " +
@@ -54,27 +54,6 @@ public static class ServiceCollectionExtensions
     }
 
     return services;
-  }
-
-  /// <summary>
-  /// Registers a concrete Cosmos application context and its provider-owned persistence infrastructure.
-  /// This is deliberately separate from AddDatabase because Cosmos context registration has a
-  /// stronger generic constraint than the relational DbContextBase contract.
-  /// </summary>
-  public static IServiceCollection AddCosmosDatabase<TContext>(
-      this IServiceCollection services,
-      IConfiguration configuration)
-      where TContext : CosmosDbContextBase
-  {
-    ArgumentNullException.ThrowIfNull(services);
-    ArgumentNullException.ThrowIfNull(configuration);
-
-    var provider = configuration["Database:Provider"]?.ToLowerInvariant();
-    if (provider != "cosmos")
-      throw new InvalidOperationException(
-          "CosmosDbContextBase requires Database:Provider to be 'cosmos'.");
-
-    return services.AddCosmosInfrastructure<TContext>(configuration);
   }
 
   private static bool IsRelational(string? provider)
