@@ -129,7 +129,7 @@ public sealed class SagaRepositoryIntegrationTests : IClassFixture<CosmosFixture
       await schemaContext.Database.EnsureCreatedAsync();
 
     using var contextScope = Franz.Common.Mediator.Context.MediatorContext.BeginScope(
-        Franz.Common.Mediator.Context.MediatorExecutionContext.Empty);
+        Franz.Common.Mediator.Context.MediatorExecutionContext.Empty.WithTenant("tenant-a"));
 
     var rollbackMessageId = Guid.CreateVersion7();
     var rollbackSaga = CreateRecord();
@@ -144,10 +144,12 @@ public sealed class SagaRepositoryIntegrationTests : IClassFixture<CosmosFixture
       await unitOfWork.BeginAsync();
       (await inbox.TryRegisterAsync(rollbackMessageId)).Should().BeTrue();
       await repository.SaveAsync(rollbackSaga, expectedVersion: null);
-      await outbox.SaveAsync(new Franz.Common.Messaging.Messages.Message("{}")
+      var outboxMessage = new Franz.Common.Messaging.Messages.Message("{}")
       {
         MessageType = typeof(CosmosSagaState).AssemblyQualifiedName
-      });
+      };
+      outboxMessage.Headers[Franz.Common.Headers.HeaderConstants.TenantId] = ["tenant-a"];
+      await outbox.SaveAsync(outboxMessage);
       await unitOfWork.RollbackAsync();
     }
 
@@ -177,10 +179,12 @@ public sealed class SagaRepositoryIntegrationTests : IClassFixture<CosmosFixture
       await unitOfWork.BeginAsync();
       (await inbox.TryRegisterAsync(commitMessageId)).Should().BeTrue();
       await repository.SaveAsync(commitSaga, expectedVersion: null);
-      await outbox.SaveAsync(new Franz.Common.Messaging.Messages.Message("{}")
+      var outboxMessage = new Franz.Common.Messaging.Messages.Message("{}")
       {
         MessageType = typeof(CosmosSagaState).AssemblyQualifiedName
-      });
+      };
+      outboxMessage.Headers[Franz.Common.Headers.HeaderConstants.TenantId] = ["tenant-a"];
+      await outbox.SaveAsync(outboxMessage);
       await unitOfWork.CommitAsync();
     }
 
