@@ -104,5 +104,7 @@ public sealed class MongoDbContextRegistrationTests : IAsyncLifetime
     private sealed class TestMongoDbContext(
         IMongoClient mongoClient,
         IOptions<MongoDBConfig> options)
-        : MongoDbContext(mongoClient, options);
+        : MongoDbContext(mongoClient, options)
+    {
+    }
 }
