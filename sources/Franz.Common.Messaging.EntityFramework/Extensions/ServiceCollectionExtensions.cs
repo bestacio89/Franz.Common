@@ -1,4 +1,3 @@
-using System.Reflection;
 using Franz.Common.EntityFramework;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,7 +37,8 @@ public static class ServiceCollectionExtensions
 
       // NoSQL providers
       "mongo" => services.AddMongoDbContext<MongoDbContext>(configuration),
-      "cosmos" => RegisterCosmosContext(services, configuration, typeof(TDbContext)),
+      "cosmos" => throw new InvalidOperationException(
+          "Cosmos contexts require the strongly typed AddCosmosDatabase<TContext> registration method."),
 
       _ => throw new InvalidOperationException(
           $"Unsupported DB provider '{provider}'. " +
@@ -56,28 +56,26 @@ public static class ServiceCollectionExtensions
     return services;
   }
 
-  private static IServiceCollection RegisterCosmosContext(
-      IServiceCollection services,
-      IConfiguration configuration,
-      Type contextType)
-  {
-    if (!typeof(CosmosDbContextBase).IsAssignableFrom(contextType))
-      throw new InvalidOperationException(
-          $"Provider 'cosmos' requires a context inheriting from CosmosDbContextBase, " +
-          $"but '{contextType.Name}' does not.");
-
-    var registration = typeof(ServiceCollectionExtensions)
-        .GetMethod(nameof(AddCosmosContext), BindingFlags.NonPublic | BindingFlags.Static)!
-        .MakeGenericMethod(contextType);
-
-    return (IServiceCollection)registration.Invoke(null, new object[] { services, configuration })!;
-  }
-
-  private static IServiceCollection AddCosmosContext<TContext>(
-      IServiceCollection services,
+  /// <summary>
+  /// Registers a concrete Cosmos application context and its provider-owned persistence infrastructure.
+  /// This is deliberately separate from AddDatabase because Cosmos context registration has a
+  /// stronger generic constraint than the relational DbContextBase contract.
+  /// </summary>
+  public static IServiceCollection AddCosmosDatabase<TContext>(
+      this IServiceCollection services,
       IConfiguration configuration)
       where TContext : CosmosDbContextBase
-      => services.AddCosmosInfrastructure<TContext>(configuration);
+  {
+    ArgumentNullException.ThrowIfNull(services);
+    ArgumentNullException.ThrowIfNull(configuration);
+
+    var provider = configuration["Database:Provider"]?.ToLowerInvariant();
+    if (provider != "cosmos")
+      throw new InvalidOperationException(
+          "CosmosDbContextBase requires Database:Provider to be 'cosmos'.");
+
+    return services.AddCosmosInfrastructure<TContext>(configuration);
+  }
 
   private static bool IsRelational(string? provider)
       => provider is "mariadb" or "oracle" or "postgres" or "sqlserver";

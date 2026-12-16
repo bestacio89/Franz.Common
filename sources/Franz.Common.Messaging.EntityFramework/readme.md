@@ -14,7 +14,7 @@ dotnet add package Franz.Common.Messaging.EntityFramework
 
 ## Registration API
 
-The current entry point is `AddDatabase<TDbContext>(IHostEnvironment, IConfiguration)` in `Franz.Common.Messaging.EntityFramework.Extensions`, constrained to `DbContextBase`.
+The relational/Mongo entry point is `AddDatabase<TDbContext>(IHostEnvironment, IConfiguration)` in `Franz.Common.Messaging.EntityFramework.Extensions`, constrained to `DbContextBase`. Cosmos uses the strongly typed `AddCosmosDatabase<TContext>(IConfiguration)` entry point, constrained to `CosmosDbContextBase`.
 
 ```csharp
 using Franz.Common.Messaging.EntityFramework.Extensions;
@@ -32,16 +32,20 @@ The method reads `Database:Provider` and currently switches on:
 | `postgres` | PostgreSQL EF provider |
 | `sqlserver` | SQL Server EF provider |
 | `mongo` | Mongo context registration |
-| `cosmos` | Cosmos context registration |
+| `cosmos` | Use `AddCosmosDatabase<TContext>` separately |
 
 Provider matching is case-insensitive because the value is lower-cased before the switch. Unsupported or missing values throw `InvalidOperationException`.
 
 **Current implementation caveats:**
 - The exception text also lists Oracle, and `IsRelational` includes Oracle, but the switch has no Oracle branch. Oracle is therefore not selectable through this method as currently implemented.
-- The Mongo branch still registers the base `MongoDbContext` rather than using the generic `TDbContext` argument. The Cosmos branch requires `TDbContext` to derive from `CosmosDbContextBase` and registers that concrete context with the Cosmos infrastructure.
+- The Mongo branch still registers the base `MongoDbContext` rather than using the generic `TDbContext` argument. Cosmos is intentionally excluded from the unconstrained generic switch and must use `AddCosmosDatabase<TContext>` so the compiler enforces `CosmosDbContextBase`.
 - The `IHostEnvironment` parameter is not used by the implementation.
 
-For relational providers, the method additionally registers generic entity repositories and EF behaviors. The Mongo and Cosmos branches do not receive those EF-specific additions. Cosmos infrastructure registration includes its EF entity repositories, GUID v7 ID generator, and entity factory.
+For relational providers, the method additionally registers generic entity repositories and EF behaviors. The Mongo branch does not receive those EF-specific additions. `AddCosmosDatabase<TContext>` composes the Cosmos EF context, entity repositories, GUID v7 ID generator, and entity factory without registering messaging stores.
+
+## Cosmos messaging composition
+
+The Cosmos persistence context and the Cosmos inbox/outbox context are separate registrations. Install `Franz.Common.Messaging.AzureCosmosDB` and call `AddFranzCosmosMessaging(configuration)` when the application requires Cosmos-backed messaging stores. `AddCosmosDatabase<TContext>` registers application persistence only.
 
 ## Transaction filter
 
