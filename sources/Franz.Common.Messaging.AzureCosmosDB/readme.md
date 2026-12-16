@@ -22,6 +22,12 @@ builder.Services.AddFranzCosmosMessaging(builder.Configuration);
 
 The extension binds shared `Cosmos` connection settings through `Franz.Common.AzureCosmosDB`, configures messaging options under `Cosmos:Messaging`, and registers the messaging context and stores.
 
+## Major-version migration
+
+Cosmos messaging persistence types now ship from this package and use the `Franz.Common.Messaging.AzureCosmosDB` namespace. This includes `CosmosMessagingDbContext`, `CosmosEfMessageStore`, `CosmosEfInboxStore`, `InboxRecord`, and `CosmosMessagingOptions`. Add this package alongside `Franz.Common.AzureCosmosDB`; the latter remains required for application persistence.
+
+The `AddFranzCosmosMessaging` registration method moves to this package. The messaging options bind directly from the existing `Cosmos:Messaging` configuration section; the messaging-specific nested property is no longer part of the provider-owned `CosmosOptions` contract.
+
 ## Persistence boundaries
 
 - The outbox and inbox use separate Cosmos containers.
