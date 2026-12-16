@@ -1,7 +1,5 @@
-using Franz.Common.Messaging.Storage;
 using Franz.Common.Business.Domain;
 using Franz.Common.Business.Events;
-using Franz.Common.Mediator.Messages;
 using Franz.Common.MultiTenancy;
 using Franz.Common.MongoDB.Configuration;
 using Franz.Common.MongoDB.Repositories.Contracts;
@@ -113,27 +111,5 @@ public static class MongoServiceCollectionExtensions
     return services;
   }
 
-  public static IServiceCollection AddMongoMessageStore(
-    this IServiceCollection services,
-    string connectionString,
-    string dbName,
-    string outboxCollectionName = "OutboxMessages",
-    string deadLetterCollectionName = "DeadLetterMessages")
-  {
-    var client = new MongoClient(connectionString);
-    var database = client.GetDatabase(dbName);
-
-    // Infrastructure primitives
-    services.AddSingleton<IMongoClient>(client);
-    services.AddSingleton<IMongoDatabase>(database);
-
-    // Messaging persistence
-    services.AddSingleton<IMessageStore>(
-      new MongoMessageStore(database, outboxCollectionName, deadLetterCollectionName));
-
-    services.AddSingleton<IInboxStore, MongoInboxStore>();
-
-    return services;
-  }
 
 }
