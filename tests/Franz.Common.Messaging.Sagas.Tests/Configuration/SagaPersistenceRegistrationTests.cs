@@ -12,7 +12,7 @@ public sealed class SagaPersistenceRegistrationTests
   [InlineData("EntityFramework")]
   [InlineData("Mongo")]
   [InlineData("Cosmos")]
-  public void AddFranzSagas_RegistersExactlyOneScopedRepositoryForSelectedProvider(string persistence)
+  public void AddFranzSagas_RegistersRepositoryOnlyForCoreOwnedProviders(string persistence)
   {
     var services = new ServiceCollection();
 
@@ -21,6 +21,13 @@ public sealed class SagaPersistenceRegistrationTests
     var repositoryDescriptors = services
         .Where(descriptor => descriptor.ServiceType == typeof(ISagaRepository))
         .ToArray();
+
+    if (persistence.Equals("Mongo", StringComparison.OrdinalIgnoreCase))
+    {
+      repositoryDescriptors.Should().BeEmpty(
+          "MongoDB persistence is registered by the dedicated messaging adapter package");
+      return;
+    }
 
     repositoryDescriptors.Should().ContainSingle();
     repositoryDescriptors[0].Lifetime.Should().Be(ServiceLifetime.Scoped);

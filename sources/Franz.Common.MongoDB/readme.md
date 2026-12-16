@@ -1,10 +1,10 @@
 # Franz.Common.MongoDB
 
-> MongoDB context, tenant-aware repository, aggregate repository, and messaging-store integrations.
+> MongoDB context, tenant-aware repository, and aggregate repository.
 
 ## Overview
 
-The package provides a MongoDB context registration helper, native tenant-scoped repositories, and Mongo-backed outbox/inbox storage. It does not provide an EF Core provider.
+The package provides a MongoDB context registration helper and native tenant-scoped repositories. It does not provide an EF Core provider or messaging persistence.
 
 ## Installation
 
@@ -54,19 +54,9 @@ builder.Services.AddMongoTenantAggregateRepository<OrderAggregate, OrderEvent>()
 
 This registration adds the concrete `MongoAggregateRepository<TAggregate, TEvent>` to DI and requires the scoped tenant execution context plus Mediator dispatcher. The class implements `IAggregateRepository<TAggregate, TEvent>`, but the helper registers only the concrete type; add an explicit `IAggregateRepository<TAggregate, TEvent>` mapping if the application resolves the repository through that abstraction. It is an event-store repository that persists and replays tenant-filtered domain events.
 
-## Messaging stores
+## Messaging persistence
 
-```csharp
-builder.Services.AddMongoMessageStore(
-    connectionString: mongoConnectionString,
-    dbName: "messaging",
-    outboxCollectionName: "OutboxMessages",
-    deadLetterCollectionName: "DeadLetterMessages");
-```
-
-The helper registers Mongo client/database instances, `IMessageStore`, and `IInboxStore` as singletons. It takes the connection string and database name directly; configure those values explicitly at the registration call. This messaging-store registration is not tenant-scoped by the helper.
-
-Do not reuse tenant-scoped contexts or repository scopes across tenant execution boundaries.
+MongoDB inbox/outbox and Saga persistence are provided by the separate `Franz.Common.Messaging.MongoDB` package. This provider package intentionally has no dependency on messaging contracts.
 
 ## License
 

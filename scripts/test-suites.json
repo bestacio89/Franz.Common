@@ -24,6 +24,7 @@
         "tests/Franz.Common.Messaging.Hosting.Mediator.Tests/Franz.Common.Messaging.Hosting.Mediator.Tests.csproj",
         "tests/Franz.Common.Messaging.Hosting.RabbitMQ.Tests/Franz.Common.Messaging.Hosting.RabbitMQ.Tests.csproj",
         "tests/Franz.Common.Messaging.Kafka.Tests/Franz.Common.Messaging.Kafka.Tests.csproj",
+        "tests/Franz.Common.Messaging.MongoDB.Tests/Franz.Common.Messaging.MongoDB.Tests.csproj",
         "tests/Franz.Common.Messaging.RabbitMQ.Tests/Franz.Common.Messaging.RabbitMQ.Tests.csproj",
         "tests/Franz.Common.Messaging.Sagas.Tests/Franz.Common.Messaging.Sagas.Tests.csproj",
         "tests/Franz.Common.Messaging.Tests/Franz.Common.Messaging.Tests.csproj"

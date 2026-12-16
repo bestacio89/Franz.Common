@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><GeneratePackageOnBuild>true</GeneratePackageOnBuild></PropertyGroup>
+  <Import Project="..\..\common.targets" />
+  <ItemGroup>
+    <PackageReference Include="MongoDB.Driver" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Franz.Common.Messaging\Franz.Common.Messaging.csproj" />
+    <ProjectReference Include="..\Franz.Common.Messaging.Sagas\Franz.Common.Messaging.Sagas.csproj" />
+  </ItemGroup>
+</Project>

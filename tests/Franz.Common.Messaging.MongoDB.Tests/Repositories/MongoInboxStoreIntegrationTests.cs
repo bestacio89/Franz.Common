@@ -2,7 +2,7 @@ using Franz.Common.MongoDB.Repositories;
 using MongoDB.Driver;
 using Testcontainers.MongoDb;
 
-namespace Franz.Common.MongoDB.Tests.Repositories;
+namespace Franz.Common.Messaging.MongoDB.Tests.Repositories;
 
 public sealed class MongoInboxStoreIntegrationTests : IAsyncLifetime
 {
