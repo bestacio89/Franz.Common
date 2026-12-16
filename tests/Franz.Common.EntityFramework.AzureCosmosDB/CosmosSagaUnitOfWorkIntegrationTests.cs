@@ -82,8 +82,8 @@ public sealed class CosmosSagaUnitOfWorkIntegrationTests : IClassFixture<CosmosF
 
     await using (var context = CreateContext(databaseName))
     {
-      var document = await context.SagaStates.SingleAsync(
-          entity => entity.Id == sagaId && entity.TenantId == "tenant-a");
+      var document = await context.SagaStates.FindAsync([sagaId, "tenant-a"])
+          ?? throw new InvalidOperationException("The seeded Cosmos saga document was not found.");
       document.TenantId = "tenant-b";
 
       var unitOfWork = new CosmosSagaUnitOfWork(context);
@@ -95,10 +95,8 @@ public sealed class CosmosSagaUnitOfWorkIntegrationTests : IClassFixture<CosmosF
     }
 
     await using var verificationContext = CreateContext(databaseName);
-    (await verificationContext.SagaStates.AnyAsync(
-        entity => entity.Id == sagaId && entity.TenantId == "tenant-a")).Should().BeTrue();
-    (await verificationContext.SagaStates.AnyAsync(
-        entity => entity.Id == sagaId && entity.TenantId == "tenant-b")).Should().BeFalse();
+    (await verificationContext.SagaStates.FindAsync([sagaId, "tenant-a"])).Should().NotBeNull();
+    (await verificationContext.SagaStates.FindAsync([sagaId, "tenant-b"])).Should().BeNull();
   }
 
   [Fact]
