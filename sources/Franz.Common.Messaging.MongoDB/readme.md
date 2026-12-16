@@ -1,0 +1,49 @@
+# Franz.Common.Messaging.MongoDB
+
+MongoDB-backed messaging inbox/outbox and Saga persistence. This package owns MongoDB-specific messaging infrastructure; `Franz.Common.MongoDB` remains a domain persistence provider.
+
+## Installation
+
+```bash
+dotnet add package Franz.Common.MongoDB
+dotnet add package Franz.Common.Messaging.MongoDB
+```
+
+## General inbox/outbox registration
+
+```csharp
+using Franz.Common.MongoDB.Extensions;
+
+services.AddMongoMessageStore(
+    connectionString: configuration["MongoDb:ConnectionString"]!,
+    dbName: "messaging",
+    outboxCollectionName: "OutboxMessages",
+    deadLetterCollectionName: "DeadLetterMessages");
+```
+
+The registration creates the messaging Mongo client/database and maps the common `IMessageStore` and `IInboxStore` contracts. Use this when the messaging database is independently configured from the domain persistence context.
+
+## Saga persistence registration
+
+```csharp
+using Franz.Common.MongoDB.Extensions;
+using Franz.Common.Messaging.Sagas.Configuration;
+
+services.AddFranzSagas(options => options.Persistence = "Mongo");
+services.AddFranzMongoSagaPersistence();
+```
+
+Register the Saga adapter after `AddFranzSagas` and after any general messaging-store registration. It replaces the general inbox/outbox mappings with Saga transaction-aware implementations and maps the Mongo-backed Saga repository, unit of work and audit store.
+
+The Mongo Saga unit of work requires a MongoDB deployment that supports multi-document transactions (normally a replica set or sharded cluster). State, inbox, outbox and audit writes participate in the same MongoDB session transaction when the unit of work is active.
+
+## Package responsibilities
+
+- `Franz.Common.MongoDB`: Mongo client/context configuration, tenant-aware domain repositories and aggregate event persistence.
+- `Franz.Common.Messaging.MongoDB`: MongoDB messaging stores and Mongo Saga persistence.
+- `Franz.Common.Messaging`: provider-neutral messaging contracts.
+- `Franz.Common.Messaging.Sagas`: Saga orchestration, contracts, routing and lifecycle semantics.
+
+Index creation currently remains in the existing store initialization paths. A dedicated index lifecycle checkpoint will address explicit provisioning and remove database I/O from constructors; this extraction does not silently change that operational behavior.
+
+See [MongoDB messaging architecture](../../Docs/Architecture/mongodb-messaging-adapter.md) for package, DI, messaging and transaction diagrams.

@@ -32,7 +32,7 @@ flowchart TB
     MSGMONGO --> DB
 ```
 
-The dependency direction is intentional: the database provider does not reference messaging, and Saga orchestration does not reference MongoDB.Driver. The adapter references the provider and messaging contracts, and is composed by the application.
+The dependency direction is intentional: the database provider does not reference messaging, and Saga orchestration does not reference MongoDB.Driver. The application composes the provider and messaging adapter independently; the adapter references messaging contracts and Saga core and uses MongoDB.Driver.
 
 ## Registration and composition flow
 

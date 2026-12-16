@@ -27,11 +27,11 @@ public static class MongoMessagingServiceCollectionExtensions
 
     var client = new MongoClient(connectionString);
     var database = client.GetDatabase(dbName);
-    services.TryAddSingleton<IMongoClient>(client);
-    services.TryAddSingleton<IMongoDatabase>(database);
-    services.TryAddSingleton<IMessageStore>(
-        _ => new MongoMessageStore(database, outboxCollectionName, deadLetterCollectionName));
-    services.TryAddSingleton<IInboxStore>(_ => new MongoInboxStore(database));
+    services.AddSingleton<IMongoClient>(client);
+    services.AddSingleton<IMongoDatabase>(database);
+    services.AddSingleton<IMessageStore>(
+        new MongoMessageStore(database, outboxCollectionName, deadLetterCollectionName));
+    services.AddSingleton<IInboxStore>(new MongoInboxStore(database));
     return services;
   }
 
@@ -46,12 +46,12 @@ public static class MongoMessagingServiceCollectionExtensions
     ArgumentNullException.ThrowIfNull(services);
 
     services.TryAddScoped<MongoSagaUnitOfWork>();
-    services.AddScoped<Franz.Common.Mediator.Pipelines.Core.IUnitOfWork>(
+    services.TryAddScoped<Franz.Common.Mediator.Pipelines.Core.IUnitOfWork>(
         provider => provider.GetRequiredService<MongoSagaUnitOfWork>());
-    services.AddScoped<ISagaRepository, MongoSagaRepository>();
-    services.AddScoped<IInboxStore, MongoSagaInboxStore>();
-    services.AddScoped<IMessageStore, MongoSagaMessageStore>();
-    services.AddScoped<ISagaAuditStore, MongoSagaAuditStore>();
+    services.TryAddScoped<ISagaRepository, MongoSagaRepository>();
+    services.Replace(ServiceDescriptor.Scoped<IInboxStore, MongoSagaInboxStore>());
+    services.Replace(ServiceDescriptor.Scoped<IMessageStore, MongoSagaMessageStore>());
+    services.Replace(ServiceDescriptor.Scoped<ISagaAuditStore, MongoSagaAuditStore>());
 
     return services;
   }
