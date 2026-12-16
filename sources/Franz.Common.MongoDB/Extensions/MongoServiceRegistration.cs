@@ -1,5 +1,6 @@
 using Franz.Common.Business.Domain;
 using Franz.Common.Business.Events;
+using Franz.Common.Mediator.Messages;
 using Franz.Common.MultiTenancy;
 using Franz.Common.MongoDB.Configuration;
 using Franz.Common.MongoDB.Repositories.Contracts;
