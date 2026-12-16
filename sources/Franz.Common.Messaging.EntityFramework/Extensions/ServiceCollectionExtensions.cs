@@ -42,7 +42,7 @@ public static class ServiceCollectionExtensions
 
       _ => throw new InvalidOperationException(
           $"Unsupported DB provider '{provider}'. " +
-          "Use one of: MariaDb, Oracle, Postgres, SqlServer, Mongo, Cosmos.")
+          "Use one of: MariaDb, Postgres, SqlServer, Mongo.")
     };
 
     // Add EF-specific extras only if it's a relational provider
