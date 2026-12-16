@@ -5,6 +5,7 @@ using Franz.Common.Messaging.Sagas.Configuration;
 using Franz.Common.Messaging.Sagas.Logging;
 using Franz.Common.Messaging.Sagas.Persistence;
 using Franz.Common.Messaging.Sagas.Persistence.Mongo;
+using Franz.Common.Messaging.Sagas.Persistence.Serializer;
 using Franz.Common.MongoDB.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -28,11 +29,13 @@ public static class MongoMessagingServiceCollectionExtensions
 
     var client = new MongoClient(connectionString);
     var database = client.GetDatabase(dbName);
-    services.AddSingleton<IMongoClient>(client);
-    services.AddSingleton<IMongoDatabase>(database);
+    // Keep the adapter's database private. Registering IMongoDatabase globally can
+    // shadow the domain provider's own database registration in the same container.
+    services.Replace(ServiceDescriptor.Singleton(
+        new MongoSagaDatabase(database)));
     services.AddSingleton<IMessageStore>(
-        new MongoMessageStore(database, outboxCollectionName, deadLetterCollectionName));
-    services.AddSingleton<IInboxStore>(new MongoInboxStore(database));
+        _ => new MongoMessageStore(database, outboxCollectionName, deadLetterCollectionName));
+    services.AddSingleton<IInboxStore>(_ => new MongoInboxStore(database));
     return services;
   }
 
@@ -46,13 +49,30 @@ public static class MongoMessagingServiceCollectionExtensions
   {
     ArgumentNullException.ThrowIfNull(services);
 
-    services.TryAddScoped<MongoSagaUnitOfWork>();
+    services.TryAddScoped<MongoSagaDatabase>(
+        provider => new MongoSagaDatabase(provider.GetRequiredService<IMongoDatabase>()));
+    services.TryAddScoped<MongoSagaUnitOfWork>(
+        provider => new MongoSagaUnitOfWork(
+            provider.GetRequiredService<MongoSagaDatabase>().Database));
     services.TryAddScoped<Franz.Common.Mediator.Pipelines.Core.IUnitOfWork>(
         provider => provider.GetRequiredService<MongoSagaUnitOfWork>());
-    services.TryAddScoped<ISagaRepository, MongoSagaRepository>();
-    services.Replace(ServiceDescriptor.Scoped<IInboxStore, MongoSagaInboxStore>());
-    services.Replace(ServiceDescriptor.Scoped<IMessageStore, MongoSagaMessageStore>());
-    services.Replace(ServiceDescriptor.Scoped<ISagaAuditStore, MongoSagaAuditStore>());
+    services.TryAddScoped<ISagaRepository>(provider =>
+        new MongoSagaRepository(
+            provider.GetRequiredService<MongoSagaDatabase>().Database,
+            provider.GetRequiredService<ISagaStateSerializer>(),
+            provider.GetRequiredService<MongoSagaUnitOfWork>()));
+    services.Replace(ServiceDescriptor.Scoped<IInboxStore>(provider =>
+        new MongoSagaInboxStore(
+            provider.GetRequiredService<MongoSagaDatabase>().Database,
+            provider.GetRequiredService<MongoSagaUnitOfWork>())));
+    services.Replace(ServiceDescriptor.Scoped<IMessageStore>(provider =>
+        new MongoSagaMessageStore(
+            provider.GetRequiredService<MongoSagaDatabase>().Database,
+            provider.GetRequiredService<MongoSagaUnitOfWork>())));
+    services.Replace(ServiceDescriptor.Scoped<ISagaAuditStore>(provider =>
+        new MongoSagaAuditStore(
+            provider.GetRequiredService<MongoSagaDatabase>().Database,
+            provider.GetRequiredService<MongoSagaUnitOfWork>())));
 
     return services;
   }

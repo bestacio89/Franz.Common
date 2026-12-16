@@ -6,11 +6,24 @@ using Franz.Common.Messaging.Sagas.Persistence;
 using Franz.Common.Messaging.Storage;
 using Franz.Common.MongoDB.Extensions;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Driver;
 
 namespace Franz.Common.Messaging.MongoDB.Tests;
 
 public sealed class MongoSagaPersistenceRegistrationTests
 {
+  [Fact]
+  public void AddMongoMessageStore_DoesNotRegisterGlobalMongoClientOrDatabase()
+  {
+    var services = new ServiceCollection();
+
+    services.AddMongoMessageStore("mongodb://localhost:27017", "messaging");
+
+    services.Should().NotContain(descriptor => descriptor.ServiceType == typeof(IMongoClient));
+    services.Should().NotContain(descriptor => descriptor.ServiceType == typeof(IMongoDatabase));
+    services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(IMessageStore));
+    services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(IInboxStore));
+  }
   [Fact]
   public void AddFranzMongoSagaPersistence_RegistersAllSagaStoresAsScopedServices()
   {

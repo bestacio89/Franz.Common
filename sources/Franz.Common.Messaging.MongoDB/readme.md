@@ -27,7 +27,7 @@ services.AddMongoMessageStore(
     deadLetterCollectionName: "DeadLetterMessages");
 ```
 
-The registration creates the messaging Mongo client/database and maps the common `IMessageStore` and `IInboxStore` contracts. Use this when the messaging database is independently configured from the domain persistence context.
+The registration owns a private messaging Mongo client/database and maps the common `IMessageStore` and `IInboxStore` contracts. It deliberately does not register global `IMongoClient` or `IMongoDatabase` services, so it cannot shadow the domain provider's database registration.
 
 ## Saga persistence registration
 
@@ -39,7 +39,7 @@ services.AddFranzSagas(options => options.Persistence = "Mongo");
 services.AddFranzMongoSagaPersistence();
 ```
 
-Register the Saga adapter after `AddFranzSagas` and after any general messaging-store registration. It replaces the general inbox/outbox mappings with Saga transaction-aware implementations and maps the Mongo-backed Saga repository, unit of work and audit store.
+Register the Saga adapter after `AddFranzSagas` and after any general messaging-store registration. When `AddMongoMessageStore` is present, Saga state, inbox, outbox and audit use that adapter-owned database. Without it, the host must register an `IMongoDatabase` before calling the Saga extension. It replaces the general inbox/outbox mappings with Saga transaction-aware implementations and maps the Mongo-backed Saga repository, unit of work and audit store.
 
 The Mongo Saga unit of work requires a MongoDB deployment that supports multi-document transactions (normally a replica set or sharded cluster). State, inbox, outbox and audit writes participate in the same MongoDB session transaction when the unit of work is active.
 

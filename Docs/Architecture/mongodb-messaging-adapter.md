@@ -66,7 +66,7 @@ flowchart TD
 
 For a Saga-enabled service, register `AddFranzMongoSagaPersistence` after `AddFranzSagas`. This is explicit provider composition, not runtime discovery. The adapter registration maps Saga-specific inbox/outbox services after any general messaging store registration so the Saga transaction-aware implementations are the active mappings for that service.
 
-The general `AddMongoMessageStore` overload can be used independently when messaging persistence uses a separately configured database.
+The general `AddMongoMessageStore` overload owns a private client/database for messaging and does not register global `IMongoClient` or `IMongoDatabase` services. This prevents a messaging database from shadowing the domain provider database. If Saga persistence is configured without `AddMongoMessageStore`, the adapter uses the host-provided `IMongoDatabase` registration.
 
 ## General messaging persistence flow
 
@@ -78,7 +78,7 @@ sequenceDiagram
     participant DB as MongoDB
 
     Host->>DI: AddMongoMessageStore(connection, database)
-    DI->>Adapter: Register IMessageStore and IInboxStore
+    DI->>Adapter: Own private Mongo database and register IMessageStore / IInboxStore
     Host->>DI: Resolve inbox/outbox service
     DI->>Adapter: Construct store with IMongoDatabase
     Adapter->>DB: Execute indexed inbox/outbox operations
