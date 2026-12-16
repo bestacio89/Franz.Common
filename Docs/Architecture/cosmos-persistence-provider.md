@@ -109,6 +109,44 @@ sequenceDiagram
 7. Native SDK APIs are specialized provider capabilities, not a second incompatible implementation of the common entity repository contract.
 8. Messaging persistence is an adapter concern. It may use Cosmos, but it does not own the database provider's domain persistence contracts.
 
+## Saga unit-of-work transaction boundary
+
+The Cosmos Saga adapter maps saga state, inbox, outbox and audit documents to the
+`SagaStates` container with `TenantId` as the logical partition key. A Saga
+unit of work is therefore one transactional batch for exactly one tenant partition.
+
+```mermaid
+sequenceDiagram
+    participant Saga as Saga execution
+    participant UoW as CosmosSagaUnitOfWork
+    participant EF as EF Core Cosmos
+    participant DB as Cosmos / SagaStates
+
+    Saga->>UoW: BeginAsync
+    Saga->>EF: Stage saga, inbox, outbox and audit documents
+    Saga->>UoW: CommitAsync
+    UoW->>UoW: Validate one TenantId partition
+    UoW->>UoW: Validate maximum 100 operations
+    UoW->>EF: SaveChangesAsync
+    EF->>DB: One partition-scoped transactional batch
+    DB-->>EF: Atomic success or failure
+    EF-->>UoW: Persistence outcome
+    UoW-->>Saga: Commit result
+```
+
+The adapter rejects a pending change set when it spans tenant partitions, attempts
+to mutate a document's partition key, or exceeds the Cosmos transactional batch
+operation limit. These checks occur before `SaveChangesAsync`, preventing EF Core
+from submitting multiple partition-scoped batches under one misleading unit-of-work
+boundary.
+
+A successful commit is atomic only for the staged operations in that one container
+and tenant partition. It does not provide cross-tenant or cross-container atomicity.
+Rollback clears uncommitted EF Core tracked changes; it cannot reverse operations
+that were already persisted outside the unit of work. Outbox dispatch, lease claims,
+and retention cleanup remain independent operations and are not enlisted in a Saga
+execution batch.
+
 ## Package boundary
 
 ```mermaid
