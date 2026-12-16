@@ -49,3 +49,7 @@ The Mongo Saga unit of work requires a MongoDB deployment that supports multi-do
 Index creation currently remains in the existing store initialization paths. A dedicated index lifecycle checkpoint will address explicit provisioning and remove database I/O from constructors; this extraction does not silently change that operational behavior.
 
 See [MongoDB messaging architecture](../../Docs/Architecture/mongodb-messaging-adapter.md) for package, DI, messaging and transaction diagrams.
+
+## License
+
+MIT. See the repository [LICENSE](../../LICENSE).
