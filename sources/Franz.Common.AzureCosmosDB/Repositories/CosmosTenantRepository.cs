@@ -242,7 +242,7 @@ public sealed class CosmosTenantRepository<TDocument>
         ArgumentNullException.ThrowIfNull(configure);
         var tenantId = GetRequiredTenantId();
 
-        using var batch = _container.CreateTransactionalBatch(GetPartitionKey(tenantId));
+        var batch = _container.CreateTransactionalBatch(GetPartitionKey(tenantId));
         configure(batch);
 
         using var response = await batch.ExecuteAsync(cancellationToken).ConfigureAwait(false);
