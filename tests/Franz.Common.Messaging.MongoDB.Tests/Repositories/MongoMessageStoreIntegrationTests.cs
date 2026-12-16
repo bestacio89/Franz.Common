@@ -2,6 +2,7 @@ using FluentAssertions;
 using Franz.Common.Messaging;
 using Franz.Common.Messaging.Messages;
 using Franz.Common.MongoDB.Repositories;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Testcontainers.MongoDb;
 
@@ -51,9 +52,14 @@ public sealed class MongoMessageStoreIntegrationTests : IAsyncLifetime
     });
 
     (await _store.GetPendingAsync()).Should().BeEmpty();
-    var deadLetters = await _database.GetCollection<StoredMessage>("DeadLetterMessages")
-        .Find(Builders<StoredMessage>.Filter.Empty)
+    var deadLetters = await _database.GetCollection<BsonDocument>("DeadLetterMessages")
+        .Find(Builders<BsonDocument>.Filter.Empty)
         .ToListAsync();
-    deadLetters.Should().ContainSingle().Which.Id.Should().Be(message.Id);
+
+    deadLetters.Should().ContainSingle();
+    deadLetters[0]["_id"].AsBsonBinaryData
+        .ToGuid(GuidRepresentation.Standard)
+        .Should()
+        .Be(message.Id);
   }
 }
