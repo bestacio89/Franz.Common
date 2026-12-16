@@ -24,7 +24,6 @@ flowchart TB
     APP --> MSGMONGO
     APP --> SAGAS
     MONGO --> DRIVER
-    MSGMONGO --> MONGO
     MSGMONGO --> MSG
     MSGMONGO --> SAGAS
     MSGMONGO --> DRIVER

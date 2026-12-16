@@ -1,4 +1,5 @@
 using Franz.Common.Messaging.Messages;
+using Franz.Common.MongoDB.Extensions;
 using FluentAssertions;
 using Franz.Common.Messaging.Sagas.Abstractions;
 using Franz.Common.Messaging.Sagas.Configuration;
