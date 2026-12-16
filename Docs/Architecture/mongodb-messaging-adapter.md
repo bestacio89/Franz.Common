@@ -17,6 +17,8 @@ flowchart TB
     MSGMONGO["Franz.Common.Messaging.MongoDB"]
     MSG["Franz.Common.Messaging"]
     SAGAS["Franz.Common.Messaging.Sagas"]
+    EF["Franz.Common.EntityFramework"]
+    COSMOS["Franz.Common.AzureCosmosDB"]
     DRIVER["MongoDB.Driver"]
     DB[("MongoDB deployment")]
 
@@ -28,6 +30,8 @@ flowchart TB
     MSGMONGO --> SAGAS
     MSGMONGO --> DRIVER
     SAGAS --> MSG
+    SAGAS --> EF
+    SAGAS --> COSMOS
     MONGO --> DB
     MSGMONGO --> DB
 ```
@@ -141,7 +145,7 @@ The extraction deliberately preserves current index initialization behavior. Som
 | Mongo Saga repository and unit of work | `Franz.Common.Messaging.MongoDB` |
 | Mongo Saga inbox/outbox and audit persistence | `Franz.Common.Messaging.MongoDB` |
 | Provider-neutral messaging contracts | `Franz.Common.Messaging` |
-| Saga orchestration, routing and lifecycle | `Franz.Common.Messaging.Sagas` |
+| Saga orchestration, routing, lifecycle and currently retained EF/Cosmos adapters | `Franz.Common.Messaging.Sagas` |
 
 ## Compatibility and migration
 
@@ -153,6 +157,7 @@ The Mongo Saga implementation types move from the Saga package assembly into the
 
 - Provider package has no project or package reference to `Franz.Common.Messaging`.
 - Saga core has no `MongoDB.Driver` reference and no Mongo implementation source.
+- EF Core and Cosmos dependencies remain in Saga core as explicitly documented legacy adapters; their extraction is outside MDB-02.
 - Adapter package owns every Mongo-specific messaging/Saga implementation.
 - Mongo Testcontainers tests cover inbox deduplication, Saga state concurrency, tenant-scoped identity, transaction commit/rollback, outbox lease recovery and audit retention.
 - Hosting tests compile against the dedicated adapter package.

@@ -175,6 +175,7 @@ flowchart LR
     COSMOS["Franz.Common.AzureCosmosDB"]
     MSG["Franz.Common.Messaging.AzureCosmosDB"]
     SAGAS["Franz.Common.Messaging.Sagas"]
+    EF["Franz.Common.EntityFramework"]
 
     APP --> COMMON
     APP --> COSMOS
@@ -184,6 +185,7 @@ flowchart LR
     MSG --> COSMOS
     MSG --> COMMON
     SAGAS --> COMMON
+    SAGAS --> EF
     SAGAS -. "Cosmos Saga persistence remains embedded; CDB follow-up" .-> COSMOS
 ```
 
