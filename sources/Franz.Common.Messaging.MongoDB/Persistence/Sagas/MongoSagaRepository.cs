@@ -41,7 +41,7 @@ public sealed class MongoSagaRepository : ISagaRepository
       CancellationToken cancellationToken = default)
   {
     ArgumentNullException.ThrowIfNull(stateType);
-    tenantId = SagaTenantId.Normalize(tenantId);
+    tenantId = MongoSagaTenantId.Normalize(tenantId);
     var filter = Builders<SagaStateDocument>.Filter.Eq(x => x.SagaId, sagaId) &
                  Builders<SagaStateDocument>.Filter.Eq(x => x.TenantId, tenantId);
     var document = _unitOfWork?.CurrentSession is { } session
@@ -81,7 +81,7 @@ public sealed class MongoSagaRepository : ISagaRepository
       CancellationToken cancellationToken = default)
   {
     ArgumentNullException.ThrowIfNull(record);
-    var tenantId = SagaTenantId.Normalize(record.TenantId);
+    var tenantId = MongoSagaTenantId.Normalize(record.TenantId);
     if (record.SagaId == Guid.Empty)
       throw new ArgumentException("SagaId cannot be empty.", nameof(record));
     if (record.State is not ISagaState)
@@ -175,7 +175,7 @@ public sealed class MongoSagaRepository : ISagaRepository
       long expectedVersion,
       CancellationToken cancellationToken = default)
   {
-    tenantId = SagaTenantId.Normalize(tenantId);
+    tenantId = MongoSagaTenantId.Normalize(tenantId);
     var filter = Builders<SagaStateDocument>.Filter.Eq(x => x.Id, CreateDocumentId(tenantId, sagaId)) &
                  Builders<SagaStateDocument>.Filter.Eq(x => x.Version, expectedVersion);
 
