@@ -91,6 +91,10 @@ public sealed class MongoMessagingInitializationHostedServiceIntegrationTests : 
     await host.StartAsync();
 
     var outboxIndexes = await ReadIndexesAsync(database, "sagaOutbox");
+
+    // Saga inbox intentionally relies on MongoDB's implicit _id index.
+    // Create the collection explicitly so that its server-managed index can be inspected.
+    await database.CreateCollectionAsync("sagaInbox");
     var inboxIndexes = await ReadIndexesAsync(database, "sagaInbox");
     var auditIndexes = await ReadIndexesAsync(database, "sagaAudit");
 
