@@ -39,9 +39,7 @@ public sealed class DynamoDbClientRegistrationTests : IAsyncLifetime
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["AWS:Region"] = "us-east-1",
-                ["AWS:ServiceURL"] = endpoint,
-                ["AWS:AccessKey"] = "AKIAIOSFODNN7EXAMPLE",
-                ["AWS:SecretKey"] = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+                ["AWS:ServiceURL"] = endpoint
             })
             .Build();
 
