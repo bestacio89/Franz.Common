@@ -1,5 +1,8 @@
+using Franz.Common.Messaging.Storage;
+using Franz.Common.MongoDB.Extensions;
 using Franz.Common.MongoDB.Repositories;
-using MongoDB.Driver;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Testcontainers.MongoDb;
 
 namespace Franz.Common.Messaging.MongoDB.Tests.Repositories;
@@ -7,17 +10,33 @@ namespace Franz.Common.Messaging.MongoDB.Tests.Repositories;
 public sealed class MongoInboxStoreIntegrationTests : IAsyncLifetime
 {
   private readonly MongoDbContainer _container = new MongoDbBuilder("mongo:7.0").Build();
+  private IHost _host = default!;
+  private IServiceScope _scope = default!;
   private MongoInboxStore _store = default!;
 
   public async Task InitializeAsync()
   {
     await _container.StartAsync();
-    var client = new MongoClient(_container.GetConnectionString());
-    var database = client.GetDatabase($"franz_inbox_tests_{Guid.NewGuid():N}");
-    _store = new MongoInboxStore(database);
+
+    var databaseName = $"franz_inbox_tests_{Guid.NewGuid():N}";
+    _host = Host.CreateDefaultBuilder()
+        .ConfigureServices(services =>
+            services.AddMongoMessageStore(_container.GetConnectionString(), databaseName))
+        .Build();
+
+    await _host.StartAsync();
+
+    _scope = _host.Services.CreateScope();
+    _store = (MongoInboxStore)_scope.ServiceProvider.GetRequiredService<IInboxStore>();
   }
 
-  public Task DisposeAsync() => _container.DisposeAsync().AsTask();
+  public async Task DisposeAsync()
+  {
+    _scope.Dispose();
+    await _host.StopAsync();
+    _host.Dispose();
+    await _container.DisposeAsync();
+  }
 
   [Fact]
   public async Task TryRegisterAsync_OnlyOneConcurrentDeliveryWins()
