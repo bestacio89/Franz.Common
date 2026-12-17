@@ -145,7 +145,7 @@ public sealed class MongoTenantAggregateRepositoryTests : IAsyncLifetime
         var aggregate = new TestAggregate(aggregateId);
         aggregate.RenameTwiceWithDuplicateEventId();
 
-        await Assert.ThrowsAsync<MongoAggregateConcurrencyException>(
+        await Assert.ThrowsAsync<MongoBulkWriteException<StoredEvent>>(
             () => repository.SaveAsync(aggregate));
 
         var persistedCount = await _database

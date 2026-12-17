@@ -113,6 +113,15 @@ public sealed class MongoAggregateRepository<TAggregate, TEvent>
             var streamFilter = TenantFilter(tenantId)
                 & Builders<StoredEvent>.Filter.Eq(item => item.AggregateId, aggregateId);
 
+            var legacyEventCount = await _eventCollection.CountDocumentsAsync(
+                session,
+                streamFilter & Builders<StoredEvent>.Filter.Exists(item => item.StreamVersion, false),
+                cancellationToken: CancellationToken.None).ConfigureAwait(false);
+
+            if (legacyEventCount > 0)
+                throw new InvalidOperationException(
+                    $"The event stream for aggregate '{aggregateId}' contains legacy events. Run MongoEventStoreMigration before appending.");
+
             var latestEvent = await _eventCollection
                 .Find(session, streamFilter)
                 .SortByDescending(item => item.StreamVersion)
@@ -139,17 +148,23 @@ public sealed class MongoAggregateRepository<TAggregate, TEvent>
             when (exception.WriteErrors.Any(error => error.Code == 11000))
         {
             await AbortTransactionSafelyAsync(session).ConfigureAwait(false);
-            throw new MongoAggregateConcurrencyException(aggregateId, expectedVersion, null, exception);
+            await ThrowIfStreamAdvancedAsync(tenantId, aggregateId, expectedVersion, exception)
+                .ConfigureAwait(false);
+            throw;
         }
         catch (MongoWriteException exception) when (exception.WriteError?.Code == 11000)
         {
             await AbortTransactionSafelyAsync(session).ConfigureAwait(false);
-            throw new MongoAggregateConcurrencyException(aggregateId, expectedVersion, null, exception);
+            await ThrowIfStreamAdvancedAsync(tenantId, aggregateId, expectedVersion, exception)
+                .ConfigureAwait(false);
+            throw;
         }
         catch (MongoCommandException exception) when (exception.Code == 112)
         {
             await AbortTransactionSafelyAsync(session).ConfigureAwait(false);
-            throw new MongoAggregateConcurrencyException(aggregateId, expectedVersion, null, exception);
+            await ThrowIfStreamAdvancedAsync(tenantId, aggregateId, expectedVersion, exception)
+                .ConfigureAwait(false);
+            throw;
         }
         catch
         {
@@ -223,6 +238,30 @@ public sealed class MongoAggregateRepository<TAggregate, TEvent>
 
     private static FilterDefinition<StoredEvent> TenantFilter(Guid? tenantId)
         => Builders<StoredEvent>.Filter.Eq(item => item.TenantId, tenantId);
+
+    private async Task ThrowIfStreamAdvancedAsync(
+        Guid? tenantId,
+        Guid aggregateId,
+        long expectedVersion,
+        Exception originalException)
+    {
+        var filter = TenantFilter(tenantId)
+            & Builders<StoredEvent>.Filter.Eq(item => item.AggregateId, aggregateId);
+
+        var latestEvent = await _eventCollection
+            .Find(filter)
+            .SortByDescending(item => item.StreamVersion)
+            .FirstOrDefaultAsync()
+            .ConfigureAwait(false);
+
+        var actualVersion = latestEvent?.StreamVersion;
+        if (actualVersion is not null && actualVersion.Value > expectedVersion)
+            throw new MongoAggregateConcurrencyException(
+                aggregateId,
+                expectedVersion,
+                actualVersion,
+                originalException);
+    }
 
     private static async Task AbortTransactionSafelyAsync(IClientSessionHandle session)
     {
