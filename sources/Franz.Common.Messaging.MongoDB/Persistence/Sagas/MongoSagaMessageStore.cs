@@ -21,12 +21,21 @@ public sealed class MongoSagaMessageStore : IMessageStore
     _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
     _outbox = database.GetCollection<MongoSagaStoredMessage>("sagaOutbox");
     _deadLetters = database.GetCollection<MongoSagaStoredMessage>("sagaDeadLetters");
-    _outbox.Indexes.CreateMany(new[]
+  }
+
+  internal async Task InitializeIndexesAsync(CancellationToken cancellationToken)
+  {
+    var indexes = new[]
     {
-      new CreateIndexModel<MongoSagaStoredMessage>(Builders<MongoSagaStoredMessage>.IndexKeys.Ascending(item => item.SentOn)),
-      new CreateIndexModel<MongoSagaStoredMessage>(Builders<MongoSagaStoredMessage>.IndexKeys.Ascending(item => item.NextAttemptAt)),
-      new CreateIndexModel<MongoSagaStoredMessage>(Builders<MongoSagaStoredMessage>.IndexKeys.Ascending(item => item.LeaseExpiresAt))
-    });
+      new CreateIndexModel<MongoSagaStoredMessage>(
+          Builders<MongoSagaStoredMessage>.IndexKeys.Ascending(item => item.SentOn)),
+      new CreateIndexModel<MongoSagaStoredMessage>(
+          Builders<MongoSagaStoredMessage>.IndexKeys.Ascending(item => item.NextAttemptAt)),
+      new CreateIndexModel<MongoSagaStoredMessage>(
+          Builders<MongoSagaStoredMessage>.IndexKeys.Ascending(item => item.LeaseExpiresAt))
+    };
+
+    await _outbox.Indexes.CreateManyAsync(indexes, cancellationToken).ConfigureAwait(false);
   }
 
   public Task SaveAsync(Message message, CancellationToken cancellationToken = default)

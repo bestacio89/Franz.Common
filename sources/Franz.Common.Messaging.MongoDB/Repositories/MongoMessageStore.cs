@@ -18,14 +18,14 @@ public sealed class MongoMessageStore : IMessageStore
       string deadLetterCollectionName = "DeadLetterMessages")
   {
     ArgumentNullException.ThrowIfNull(database);
+    ArgumentException.ThrowIfNullOrWhiteSpace(outboxCollectionName);
+    ArgumentException.ThrowIfNullOrWhiteSpace(deadLetterCollectionName);
 
     _collection = database.GetCollection<MongoStoredMessage>(outboxCollectionName);
     _deadLetterCollection = database.GetCollection<MongoStoredMessage>(deadLetterCollectionName);
-
-    CreateIndexes();
   }
 
-  private void CreateIndexes()
+  internal async Task InitializeIndexesAsync(CancellationToken cancellationToken)
   {
     var indexModels = new List<CreateIndexModel<MongoStoredMessage>>
     {
@@ -36,7 +36,7 @@ public sealed class MongoMessageStore : IMessageStore
       new(Builders<MongoStoredMessage>.IndexKeys.Ascending(message => message.CreatedOn))
     };
 
-    _collection.Indexes.CreateMany(indexModels);
+    await _collection.Indexes.CreateManyAsync(indexModels, cancellationToken).ConfigureAwait(false);
   }
 
   public async Task SaveAsync(
