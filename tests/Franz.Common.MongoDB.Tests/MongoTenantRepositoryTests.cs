@@ -131,6 +131,137 @@ public sealed class MongoTenantRepositoryTests : IAsyncLifetime
             }));
     }
 
+    [Fact]
+    public async Task Repository_EnforcesIdentityUniquenessWithinTenantAndAllowsSameIdAcrossTenants()
+    {
+        var tenantA = Guid.NewGuid();
+        var tenantB = Guid.NewGuid();
+        const string sharedDocumentId = "shared-document";
+        var accessor = new TestTenantExecutionContextAccessor();
+        var repository = new MongoTenantRepository<MongoTenantDocument>(
+            _database, accessor, "tenant_unique_documents");
+
+        await repository.CreateTenantIdentityIndexAsync();
+
+        accessor.Initialize(CreateTenantContext(tenantA));
+        await repository.AddAsync(new MongoTenantDocument
+        {
+            Id = sharedDocumentId,
+            Name = "tenant-a"
+        });
+
+        await Assert.ThrowsAsync<MongoWriteException>(() =>
+            repository.AddAsync(new MongoTenantDocument
+            {
+                Id = sharedDocumentId,
+                Name = "tenant-a-duplicate"
+            }));
+
+        accessor.Clear();
+        accessor.Initialize(CreateTenantContext(tenantB));
+        await repository.AddAsync(new MongoTenantDocument
+        {
+            Id = sharedDocumentId,
+            Name = "tenant-b"
+        });
+
+        var documents = await _database
+            .GetCollection<MongoTenantDocument>("tenant_unique_documents")
+            .Find(Builders<MongoTenantDocument>.Filter.Eq(document => document.Id, sharedDocumentId))
+            .ToListAsync();
+
+        Assert.Equal(2, documents.Count);
+        Assert.Contains(documents, document => document.TenantId == tenantA);
+        Assert.Contains(documents, document => document.TenantId == tenantB);
+    }
+
+    [Fact]
+    public async Task CreateTenantIdentityIndexAsync_ReplacesLegacyNonUniqueIndexAndIsIdempotent()
+    {
+        var repository = new MongoTenantRepository<MongoTenantDocument>(
+            _database, new TestTenantExecutionContextAccessor(), "tenant_index_upgrade");
+        var collection = _database.GetCollection<MongoTenantDocument>("tenant_index_upgrade");
+        var keys = Builders<MongoTenantDocument>.IndexKeys
+            .Ascending(document => document.TenantId)
+            .Ascending(document => document.Id);
+
+        await collection.Indexes.CreateOneAsync(
+            new CreateIndexModel<MongoTenantDocument>(
+                keys,
+                new CreateIndexOptions { Name = "ix_tenant_id" }));
+
+        await repository.CreateTenantIdentityIndexAsync();
+        await repository.CreateTenantIdentityIndexAsync();
+
+        using var cursor = await collection.Indexes.ListAsync();
+        var indexes = await cursor.ToListAsync();
+
+        Assert.Contains(indexes, index =>
+            index["name"] == "ux_tenant_id"
+            && index.TryGetValue("unique", out var unique)
+            && unique.IsBoolean
+            && unique.AsBoolean);
+        Assert.DoesNotContain(indexes, index => index["name"] == "ix_tenant_id");
+    }
+
+    [Fact]
+    public async Task CreateTenantIdentityIndexAsync_PreservesLegacyIndexWhenExistingDataViolatesUniqueness()
+    {
+        var repository = new MongoTenantRepository<MongoTenantDocument>(
+            _database, new TestTenantExecutionContextAccessor(), "tenant_duplicate_migration");
+        var collection = _database.GetCollection<MongoTenantDocument>("tenant_duplicate_migration");
+        var tenantId = Guid.NewGuid();
+        const string duplicateId = "duplicate-document";
+        var keys = Builders<MongoTenantDocument>.IndexKeys
+            .Ascending(document => document.TenantId)
+            .Ascending(document => document.Id);
+
+        await collection.Indexes.CreateOneAsync(
+            new CreateIndexModel<MongoTenantDocument>(
+                keys,
+                new CreateIndexOptions { Name = "ix_tenant_id" }));
+
+        await collection.InsertManyAsync(
+        [
+            new MongoTenantDocument
+            {
+                Id = duplicateId,
+                TenantId = tenantId,
+                Name = "first"
+            },
+            new MongoTenantDocument
+            {
+                Id = duplicateId,
+                TenantId = tenantId,
+                Name = "second"
+            }
+        ]);
+
+        await Assert.ThrowsAsync<MongoCommandException>(
+            () => repository.CreateTenantIdentityIndexAsync());
+
+        using (var failedMigrationCursor = await collection.Indexes.ListAsync())
+        {
+            var failedMigrationIndexes = await failedMigrationCursor.ToListAsync();
+            Assert.Contains(failedMigrationIndexes, index => index["name"] == "ix_tenant_id");
+            Assert.DoesNotContain(failedMigrationIndexes, index => index["name"] == "ux_tenant_id");
+        }
+
+        await collection.DeleteOneAsync(
+            Builders<MongoTenantDocument>.Filter.Eq(document => document.Name, "second"));
+
+        await repository.CreateTenantIdentityIndexAsync();
+
+        using var successfulMigrationCursor = await collection.Indexes.ListAsync();
+        var successfulMigrationIndexes = await successfulMigrationCursor.ToListAsync();
+        Assert.Contains(successfulMigrationIndexes, index =>
+            index["name"] == "ux_tenant_id"
+            && index.TryGetValue("unique", out var unique)
+            && unique.IsBoolean
+            && unique.AsBoolean);
+        Assert.DoesNotContain(successfulMigrationIndexes, index => index["name"] == "ix_tenant_id");
+    }
+
     private static TenantExecutionContext CreateTenantContext(Guid tenantId)
         => new(
             new TenantInfo(tenantId, tenantId.ToString("D")),
@@ -156,7 +287,12 @@ public sealed class MongoTenantRepositoryTests : IAsyncLifetime
 
 public sealed class MongoTenantDocument : IMongoTenantEntity
 {
+    [BsonId]
+    public ObjectId StorageId { get; set; }
+
+    [BsonElement("Id")]
     public string Id { get; set; } = string.Empty;
+
     [BsonGuidRepresentation(GuidRepresentation.Standard)]
     public Guid TenantId { get; set; }
     public string Name { get; set; } = string.Empty;
