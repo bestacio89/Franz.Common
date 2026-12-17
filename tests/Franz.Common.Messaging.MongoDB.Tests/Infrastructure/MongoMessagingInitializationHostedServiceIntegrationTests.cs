@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using FluentAssertions;
+using Franz.Common.Mediator;
+using Franz.Common.Messaging;
 using Franz.Common.Messaging.Sagas.Configuration;
 using Franz.Common.MongoDB.Extensions;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,6 +82,7 @@ public sealed class MongoMessagingInitializationHostedServiceIntegrationTests : 
         .ConfigureServices(services =>
         {
           services.AddSingleton<IMongoDatabase>(database);
+          services.AddSingleton<IMessagingPublisher, TestMessagingPublisher>();
           services.AddFranzSagas(options => options.Persistence = "Mongo");
           services.AddFranzMongoSagaPersistence();
         })
@@ -118,5 +121,14 @@ public sealed class MongoMessagingInitializationHostedServiceIntegrationTests : 
     var collection = database.GetCollection<BsonDocument>(collectionName);
     using var cursor = await collection.Indexes.ListAsync();
     return await cursor.ToListAsync();
+  }
+
+  private sealed class TestMessagingPublisher : IMessagingPublisher
+  {
+    public ValueTask Publish<TIntegrationEvent>(
+        TIntegrationEvent integrationEvent,
+        CancellationToken ct = default)
+        where TIntegrationEvent : IIntegrationEvent
+        => ValueTask.CompletedTask;
   }
 }
