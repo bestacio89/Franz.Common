@@ -111,9 +111,16 @@ public sealed class MongoMessagingInitializationHostedServiceIntegrationTests : 
         .Which.Should()
         .Be("_id_");
 
-    auditIndexes.Select(index => index["name"].AsString)
-        .Should()
-        .Contain("TimestampUtc_1_AuditId_1");
+    // AuditId is mapped to MongoDB's _id field via [BsonId].
+    // Assert the compound key contract rather than the driver's generated index name.
+    var expectedAuditIndexKey = new BsonDocument
+    {
+      { "TimestampUtc", 1 },
+      { "_id", 1 }
+    };
+
+    auditIndexes.Should()
+        .ContainSingle(index => index["key"].AsBsonDocument.Equals(expectedAuditIndexKey));
 
     await host.StopAsync();
   }
