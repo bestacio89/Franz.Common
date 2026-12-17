@@ -28,6 +28,14 @@ builder.Services.AddMongoTenantRepository<CustomerDocument>("customers");
 
 The repository requires IMongoDatabase and a scoped ITenantExecutionContextAccessor. Every read and mutation includes the validated tenant ID in the MongoDB filter. Inserts stamp an empty TenantId from the current context and reject cross-tenant ownership.
 
+### Tenant identity index
+
+Call `CreateTenantIdentityIndexAsync` during deployment or index initialization for each tenant-owned collection. It enforces a unique compound index over `TenantId` and `Id`, preventing duplicate document identities within one tenant while allowing the same document ID in different tenants.
+
+The index initializer upgrades the previous non-unique `ix_tenant_id` index by creating `ux_tenant_id` first and dropping the legacy index only after the unique index is established. The operation is idempotent and does not delete or rewrite documents.
+
+If existing documents contain duplicate `(TenantId, Id)` pairs, MongoDB rejects the unique index build and the initializer leaves the legacy index intact. Resolve the conflicting records, then rerun the initializer. The index build itself is the final integrity check, including writes that occur while the index is being built.
+
 ## Tenant-aware aggregate event store
 
 Register the event-store repository:
