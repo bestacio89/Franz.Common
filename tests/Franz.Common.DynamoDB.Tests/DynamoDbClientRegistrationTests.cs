@@ -1,11 +1,11 @@
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Containers;
 using FluentAssertions;
 using Franz.Common.DynamoDB.Extensions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using DotNet.Testcontainers.Builders;
-using DotNet.Testcontainers.Containers;
 
 namespace Franz.Common.DynamoDB.Tests;
 
@@ -14,13 +14,13 @@ public sealed class DynamoDbClientRegistrationTests : IAsyncLifetime
     private const string ExtendDbImage =
         "docker.io/extenddb/extenddb-dev@sha256:bc698ac0eaa45b70d36620e60834c599b0eb2f0331da19cf5623d3e9a95603fd";
 
-    private readonly IContainer _container = new ContainerBuilder()
-        .WithImage(ExtendDbImage)
+    private readonly IContainer _container = new ContainerBuilder(ExtendDbImage)
         .WithPortBinding(18080, true)
         .WithEnvironment("EXTENDDB__STORAGE__SQLITE__PATH", ":memory:")
         .WithWaitStrategy(
             Wait.ForUnixContainer()
-                .UntilInternalTcpPortIsAvailable(18080))
+                .UntilInternalTcpPortIsAvailable(18080)
+                .WithTimeout(TimeSpan.FromSeconds(60)))
         .Build();
 
     public async Task InitializeAsync()
