@@ -4,8 +4,8 @@ using FluentAssertions;
 using Franz.Common.DynamoDB.Extensions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Testcontainers.Builders;
-using Testcontainers.Containers;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Containers;
 
 namespace Franz.Common.DynamoDB.Tests;
 
