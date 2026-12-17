@@ -42,17 +42,6 @@ ExtendDB is an independently maintained DynamoDB-compatible adapter, not the Dyn
 
 Any behavior whose correctness depends on AWS-managed-service semantics must receive a separately gated AWS contract test before being advertised as supported.
 
-## DDB-01 contract
-
-The first integration test establishes only these behaviors:
-
-1. AWS configuration is read from the standard AWS section.
-2. ServiceURL, Region and local SigV4 credentials are honored.
-3. IAmazonDynamoDB is registered once and reused as a singleton.
-4. The SDK client can execute ListTables against the local DynamoDB-compatible endpoint.
-
-No document repository, key schema, tenant partitioning, table lifecycle, transaction, query or AOT guarantee is implied by DDB-01.
-
 ## Native data-model constraints
 
 Future persistence APIs must preserve DynamoDB's actual model:
@@ -71,16 +60,182 @@ Tenant-owned data must use validated server-side tenant context. The framework m
 
 ## Test-driven checkpoint sequence
 
-| Checkpoint | Test-first scope | Production scope |
-|---|---|---|
-| DDB-01 | Client registration, singleton lifetime, ExtendDB connectivity | AWS SDK V4 DI bootstrap |
-| DDB-02 | Tenant-aware key construction, isolation and collision cases | Explicit key contracts and tenant resolver |
-| DDB-03 | Conditional create/read/update/delete and stale-version behavior | Native document persistence primitives |
-| DDB-04 | Partition queries, sort conditions, index access and continuation | Query and pagination contracts |
-| DDB-05 | Transaction atomicity, duplicate target validation, partial batch behavior | Transaction and batch primitives |
-| DDB-06 | Manual mapping and trimmed/AOT smoke consumers | Serialization contract and generator feasibility |
+Tests are added to the existing Franz.Common.DynamoDB.Tests project in the same checkpoint as the behavior they specify. Each checkpoint follows this sequence:
 
-Each checkpoint starts with executable tests, records the expected red result, implements the minimum production change, then validates the targeted suite and required cross-cutting gates. No later checkpoint is pulled forward to make an early API appear complete.
+1. Add executable tests first and run the narrowest relevant test filter.
+2. Capture the expected red result. A test must fail because the specified behavior is not implemented, not because of compilation, container startup, test discovery or infrastructure errors.
+3. Implement the minimum production contract required by those tests.
+4. Run the focused tests to green, then the database suite and impact-selected cross-cutting gates.
+5. Update this document and package README when the public behavior or operational constraints change.
+
+Do not check in a permanently failing test project, speculative test files excluded from compilation, or placeholder tests that only assert constants. Tests for future checkpoints are specified below as acceptance contracts; their executable classes are introduced incrementally so each checkpoint retains a usable red/green signal.
+
+### DDB-01 — AWS client registration and integration foundation
+
+**Unit tests**
+
+- Null service collection throws ArgumentNullException with parameter name services.
+- Null IConfiguration throws ArgumentNullException with parameter name configuration.
+- Registration returns the original IServiceCollection to preserve fluent composition.
+- Registration adds an IAmazonDynamoDB service descriptor.
+
+**ExtendDB integration tests**
+
+- The standard AWS configuration section supplies the configured Region and ServiceURL.
+- SigV4 local credentials are accepted by the local endpoint.
+- Repeated resolution from one root provider returns the same IAmazonDynamoDB instance.
+- The client successfully executes ListTablesAsync against the configured endpoint.
+- A fresh ephemeral ExtendDB instance has no tables before any test provisions one.
+
+**Infrastructure invariants**
+
+- Image reference is pinned by digest, never latest.
+- Host port is dynamically mapped; tests use IContainer.Hostname and GetMappedPublicPort.
+- Readiness is bounded using the Testcontainers wait-strategy options callback.
+- Container disposal occurs even when assertions fail.
+- Unit tests do not start a container.
+
+### DDB-02 — Tenant-aware key model
+
+**Key value tests**
+
+- Partition-only and partition-plus-sort key values preserve exact input values.
+- Null, empty, whitespace-only and invalid DynamoDB key values are rejected consistently.
+- Key lengths and allowed scalar key types follow DynamoDB constraints.
+- Key construction is deterministic for the same tenant and logical key.
+- Different tenant identifiers cannot produce the same tenant-scoped key for an identical logical key.
+- Composite-key encoding is unambiguous: delimiter-like input values cannot collide through concatenation.
+- Sort-key ordering is preserved and does not depend on current culture or machine locale.
+- Key serialization round-trips without losing type or value information.
+
+**Tenant resolver tests**
+
+- A valid tenant execution context is required for tenant-owned key resolution.
+- Missing tenant context fails closed; no default, empty or ambient fallback tenant is invented.
+- An invalid or unvalidated tenant context is rejected.
+- The caller cannot override the tenant identifier independently of the trusted execution context.
+- Two tenants resolving the same logical document key receive distinct partition-key values.
+- Non-tenant/global keys require an explicit separate contract rather than bypassing tenant checks.
+- Resolver behavior is deterministic across process cultures and repeated calls.
+
+**Architecture tests**
+
+- DynamoDB package depends on MultiTenancy but not EF Core, MongoDB, Cosmos DB or Messaging.
+- Tenant key resolution does not introduce tenant-specific logic into Franz.Common.Business.
+
+### DDB-03 — Native document persistence
+
+**Create and read tests**
+
+- Create inserts a new item and preserves its complete supported attribute set.
+- Duplicate create fails deterministically and does not overwrite the existing item.
+- Point read uses the complete primary key and returns null for a missing item.
+- Tenant-scoped reads cannot return another tenant's item even when logical IDs match.
+- Strongly consistent reads are requested only for supported table/index paths.
+- Unsupported consistency requests against secondary indexes are rejected before the SDK call.
+
+**Update and delete tests**
+
+- Update changes only the requested attributes and preserves unrelated attributes.
+- Update of a missing item follows the documented missing-item contract and does not silently upsert.
+- Delete of a missing item follows a documented idempotency contract.
+- Conditional create/update/delete expressions are passed to DynamoDB and evaluated atomically.
+- Conditional failure is normalized to the provider concurrency/conflict contract without swallowing unrelated service exceptions.
+- CancellationToken is propagated through every SDK operation.
+- No operation silently falls back to Scan.
+
+**Optimistic concurrency tests**
+
+- A create establishes the initial version according to the agreed version contract.
+- Update succeeds when the expected version matches.
+- Update fails when the stored version is newer than the caller's expected version.
+- Two concurrent writers using the same expected version cannot both commit.
+- Failed conditional writes do not mutate the caller's tracked document/version state.
+- Conditional failures caused by unrelated business conditions are not mislabeled as stale-version conflicts.
+
+### DDB-04 — Query and pagination
+
+**Query semantics**
+
+- Query requires a partition-key equality condition.
+- Sort-key equality, range, prefix and supported comparison operators map to the correct DynamoDB expressions.
+- Query uses the requested table or explicitly configured index.
+- Index names are validated and are never inferred from arbitrary caller strings.
+- Filter expressions are applied after key selection and are not represented as key conditions.
+- Empty result pages with a non-empty LastEvaluatedKey continue pagination.
+- Query result ordering follows DynamoDB sort-key semantics.
+- Query never falls back to a table scan when key conditions are missing or invalid.
+
+**Continuation state**
+
+- First page has no incoming continuation state.
+- A returned LastEvaluatedKey is encoded into an opaque continuation token.
+- A subsequent page sends the exact decoded ExclusiveStartKey.
+- Tokens round-trip composite keys and supported DynamoDB scalar types.
+- Malformed, truncated, unsupported-version and tampered tokens are rejected.
+- A token cannot be reused with a different table, index, partition-key query or incompatible query shape.
+- Page-size limits are validated and cannot exceed service constraints.
+- CancellationToken is propagated across all pages.
+- Pagination does not duplicate or omit items when the service returns continuation state.
+
+### DDB-05 — Transactions and batch operations
+
+**Transactions**
+
+- A valid multi-item TransactWriteItems request commits all operations atomically.
+- A conditional failure rolls back every operation in the transaction.
+- Duplicate target items are rejected before the AWS SDK call.
+- Transaction size and item-count boundaries are validated against the documented service limits.
+- Transaction composition cannot mix incompatible account/Region/table contexts.
+- Cancellation and service cancellation reasons remain observable.
+- Transaction conflict, conditional failure, validation error and transport failure are not collapsed into one exception type.
+- Transaction result semantics do not pretend to provide relational EF Core change tracking or a generic UnitOfWork.
+
+**Batch operations**
+
+- Batch write requests respect the service's per-request operation limit.
+- UnprocessedItems are returned to the caller or handled by an explicitly bounded policy; they are never silently discarded.
+- Partial success is represented distinctly from complete success.
+- Retrying unprocessed items does not resend already processed items.
+- Retry loops honor cancellation and have explicit attempt/time bounds if the provider offers a retry helper.
+- Batch operations are never described or tested as atomic.
+- Conditional writes are not emulated through BatchWriteItem.
+
+### DDB-06 — Mapping and Native AOT qualification
+
+**Manual mapping**
+
+- Explicit serializers map supported CLR values to DynamoDB AttributeValue values.
+- Null, boolean, string, binary, number, list, map and set representations round-trip correctly where supported.
+- Numeric conversion is invariant-culture and preserves supported precision.
+- Unsupported CLR shapes fail with actionable diagnostics rather than lossy string conversion.
+- Unknown attributes follow an explicit preservation/ignore/reject policy.
+- Empty string/binary/set behavior follows DynamoDB service constraints.
+- Nested collections and null values are covered.
+- Manual serializers remain usable without source-generator registration.
+
+**Generated mapping compatibility**
+
+- Generated serializers match the manual serializer contract for equivalent documents.
+- Generator diagnostics identify unsupported types at compile time.
+- Generated code does not use runtime reflection for member discovery or construction.
+- Explicit manual mapping remains available when generation is disabled or unsupported.
+- Generated mapping does not introduce a dependency from the runtime provider package back to compiler tooling.
+
+**AOT and trimming**
+
+- A minimal consumer app registers the provider and executes a real serialization + DynamoDB operation path.
+- Publish with PublishAot and trimming enabled completes without unexplained warnings.
+- The native executable runs the smoke scenario.
+- No unbounded reflection, dynamic assembly loading or runtime generic construction is introduced by the supported path.
+- AWS SDK warnings are recorded and classified; they are not hidden with broad warning suppression.
+- AOT support is claimed only for the exact operations exercised by the smoke application.
+
+### AWS-managed-service contract suite
+
+ExtendDB remains the default local integration target. A separately gated AWS suite is required for behavior whose service semantics cannot be faithfully verified by ExtendDB, including transaction contention/cancellation details, IAM/LeadingKeys tenant enforcement, service-specific conditional failures, secondary-index consistency and other documented compatibility gaps.
+
+AWS contract tests must use an isolated account/role and unique resource namespace, provision only the resources required by the test, clean them up deterministically, and never run implicitly on every developer build. No production code path may branch based on emulator detection.
 
 ## Native AOT
 
@@ -94,3 +249,4 @@ DDB-01 makes no package-wide Native AOT claim. AWS SDK V4's DI integration has A
 - [ExtendDB request signing](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ExtendDB.Credentials.html)
 - [ExtendDB application endpoint configuration](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ExtendDB.Endpoint.html)
 - [ExtendDB release 0.1.12 and image digest](https://github.com/ExtendDB/extenddb/releases/tag/v0.1.12)
+- [Testcontainers wait strategies](https://dotnet.testcontainers.org/api/wait_strategies/)
