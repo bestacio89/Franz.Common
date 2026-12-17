@@ -1,5 +1,7 @@
 using System.Linq.Expressions;
 using Franz.Common.MultiTenancy;
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using Franz.Common.MongoDB.Repositories.Contracts;
 using MongoDB.Driver;
 
@@ -263,19 +265,110 @@ public sealed class MongoTenantRepository<TEntity>
     /// Creates the native compound unique index required to make document identity unique per tenant.
     /// Call during deployment/index migration, not on every request.
     /// </summary>
-    public Task CreateTenantIdentityIndexAsync(CancellationToken cancellationToken = default)
+    public async Task CreateTenantIdentityIndexAsync(CancellationToken cancellationToken = default)
     {
-        var keys = Builders<TEntity>.IndexKeys
-            .Ascending(entity => entity.TenantId)
-            .Ascending(entity => entity.Id);
-        var model = new CreateIndexModel<TEntity>(
-            keys,
-            new CreateIndexOptions { Name = "ix_tenant_id" });
+        var serializer = _collection.DocumentSerializer as IBsonDocumentSerializer
+            ?? throw new InvalidOperationException(
+                $"The MongoDB serializer for {typeof(TEntity).Name} must expose document member metadata.");
 
-        return _collection.Indexes.CreateOneAsync(
-            model,
-            cancellationToken: cancellationToken);
+        if (!serializer.TryGetMemberSerializationInfo(nameof(IMongoTenantEntity.TenantId), out var tenantIdInfo)
+            || !serializer.TryGetMemberSerializationInfo(nameof(IMongoTenantEntity.Id), out var idInfo))
+        {
+            throw new InvalidOperationException(
+                $"The MongoDB serializer for {typeof(TEntity).Name} must map TenantId and Id members.");
+        }
+
+        var expectedKeys = new BsonDocument
+        {
+            { tenantIdInfo.ElementName, 1 },
+            { idInfo.ElementName, 1 }
+        };
+
+        var indexes = await ListIndexesAsync(cancellationToken).ConfigureAwait(false);
+        var legacyIndex = indexes.FirstOrDefault(index =>
+            index.GetValue("name", BsonNull.Value).AsString == "ix_tenant_id");
+
+        if (legacyIndex is not null && !HasKeyPattern(legacyIndex, expectedKeys))
+        {
+            throw new InvalidOperationException(
+                $"MongoDB index 'ix_tenant_id' on collection '{_collection.CollectionNamespace.CollectionName}' "
+                + "does not match the expected (TenantId, Id) key pattern. It was not modified.");
+        }
+
+        var uniqueIndex = indexes.FirstOrDefault(index =>
+            HasKeyPattern(index, expectedKeys)
+            && index.TryGetValue("unique", out var uniqueValue)
+            && uniqueValue.IsBoolean
+            && uniqueValue.AsBoolean);
+
+        if (uniqueIndex is null)
+        {
+            var conflictingNamedIndex = indexes.FirstOrDefault(index =>
+                index.GetValue("name", BsonNull.Value).AsString == "ux_tenant_id");
+
+            if (conflictingNamedIndex is not null)
+            {
+                throw new InvalidOperationException(
+                    $"MongoDB index 'ux_tenant_id' on collection '{_collection.CollectionNamespace.CollectionName}' "
+                    + "exists but is not the expected unique (TenantId, Id) index. It was not modified.");
+            }
+
+            var keys = Builders<TEntity>.IndexKeys
+                .Ascending(entity => entity.TenantId)
+                .Ascending(entity => entity.Id);
+            var model = new CreateIndexModel<TEntity>(
+                keys,
+                new CreateIndexOptions
+                {
+                    Name = "ux_tenant_id",
+                    Unique = true
+                });
+
+            await _collection.Indexes.CreateOneAsync(
+                model,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+
+        if (legacyIndex is not null
+            && (!legacyIndex.TryGetValue("unique", out var legacyUnique)
+                || !legacyUnique.IsBoolean
+                || !legacyUnique.AsBoolean))
+        {
+            try
+            {
+                await _collection.Indexes.DropOneAsync(
+                    "ix_tenant_id",
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (MongoCommandException exception) when (exception.Code == 27)
+            {
+                // Another application instance completed the same idempotent index migration.
+            }
+        }
     }
+
+    private async Task<IReadOnlyList<BsonDocument>> ListIndexesAsync(
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var cursor = await _collection.Indexes
+                .ListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            return await cursor.ToListAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (MongoCommandException exception) when (exception.Code == 26)
+        {
+            // The collection does not exist yet; creating the unique index will create it.
+            return [];
+        }
+    }
+
+    private static bool HasKeyPattern(BsonDocument index, BsonDocument expectedKeys)
+        => index.TryGetValue("key", out var key)
+            && key.IsBsonDocument
+            && key.AsBsonDocument.Equals(expectedKeys);
 
     private IFindFluent<TEntity, TEntity> Find(
         FilterDefinition<TEntity> filter,
