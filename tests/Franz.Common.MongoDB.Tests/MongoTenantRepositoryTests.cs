@@ -287,7 +287,12 @@ public sealed class MongoTenantRepositoryTests : IAsyncLifetime
 
 public sealed class MongoTenantDocument : IMongoTenantEntity
 {
+    [BsonId]
+    public ObjectId StorageId { get; set; }
+
+    [BsonElement("Id")]
     public string Id { get; set; } = string.Empty;
+
     [BsonGuidRepresentation(GuidRepresentation.Standard)]
     public Guid TenantId { get; set; }
     public string Name { get; set; } = string.Empty;
