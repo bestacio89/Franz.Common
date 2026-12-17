@@ -263,6 +263,7 @@ public sealed class MongoTenantRepository<TEntity>
 
     /// <summary>
     /// Creates the native compound unique index required to make document identity unique per tenant.
+    /// Upgrades the legacy non-unique index without dropping it before uniqueness is enforced.
     /// Call during deployment/index migration, not on every request.
     /// </summary>
     public async Task CreateTenantIdentityIndexAsync(CancellationToken cancellationToken = default)
@@ -296,10 +297,7 @@ public sealed class MongoTenantRepository<TEntity>
         }
 
         var uniqueIndex = indexes.FirstOrDefault(index =>
-            HasKeyPattern(index, expectedKeys)
-            && index.TryGetValue("unique", out var uniqueValue)
-            && uniqueValue.IsBoolean
-            && uniqueValue.AsBoolean);
+            IsEnforcingUniqueIndex(index, expectedKeys));
 
         if (uniqueIndex is null)
         {
@@ -329,10 +327,7 @@ public sealed class MongoTenantRepository<TEntity>
                 cancellationToken: cancellationToken).ConfigureAwait(false);
         }
 
-        if (legacyIndex is not null
-            && (!legacyIndex.TryGetValue("unique", out var legacyUnique)
-                || !legacyUnique.IsBoolean
-                || !legacyUnique.AsBoolean))
+        if (legacyIndex is not null && !IsEnforcingUniqueIndex(legacyIndex, expectedKeys))
         {
             try
             {
@@ -363,6 +358,22 @@ public sealed class MongoTenantRepository<TEntity>
             // The collection does not exist yet; creating the unique index will create it.
             return [];
         }
+    }
+
+    private static bool IsEnforcingUniqueIndex(BsonDocument index, BsonDocument expectedKeys)
+    {
+        if (!HasKeyPattern(index, expectedKeys)
+            || !index.TryGetValue("unique", out var uniqueValue)
+            || !uniqueValue.IsBoolean
+            || !uniqueValue.AsBoolean
+            || index.Contains("partialFilterExpression"))
+        {
+            return false;
+        }
+
+        return !index.TryGetValue("sparse", out var sparseValue)
+            || !sparseValue.IsBoolean
+            || !sparseValue.AsBoolean;
     }
 
     private static bool HasKeyPattern(BsonDocument index, BsonDocument expectedKeys)
