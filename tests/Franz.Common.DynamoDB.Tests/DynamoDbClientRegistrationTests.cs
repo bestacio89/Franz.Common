@@ -8,6 +8,7 @@ using FluentAssertions;
 using Franz.Common.DynamoDB.Extensions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Franz.Common.DynamoDB.Tests;
 
