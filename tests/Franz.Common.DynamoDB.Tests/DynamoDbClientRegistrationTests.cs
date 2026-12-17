@@ -8,7 +8,7 @@ using FluentAssertions;
 using Franz.Common.DynamoDB.Extensions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Franz.Common.DynamoDB.Tests;
 
@@ -44,14 +44,16 @@ public sealed class DynamoDbClientRegistrationTests : IAsyncLifetime
             })
             .Build();
 
+        var awsOptions = configuration.GetAWSOptions();
+        awsOptions.Credentials = new BasicAWSCredentials(
+            "AKIAIOSFODNN7EXAMPLE",
+            "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY");
+
         var services = new ServiceCollection();
         services.AddFranzDynamoDb(configuration);
-        services.Configure<AWSOptions>(options =>
-        {
-            options.Credentials = new BasicAWSCredentials(
-                "AKIAIOSFODNN7EXAMPLE",
-                "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY");
-        });
+
+        services.RemoveAll<AWSOptions>();
+        services.AddDefaultAWSOptions(awsOptions);
 
         await using var provider = services.BuildServiceProvider();
         var firstClient = provider.GetRequiredService<IAmazonDynamoDB>();
