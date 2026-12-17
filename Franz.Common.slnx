@@ -68,6 +68,7 @@
     <Project Path="sources/Franz.Common.Messaging.MongoDB/Franz.Common.Messaging.MongoDB.csproj" />
     <Project Path="sources/Franz.Common.Messaging/Franz.Common.Messaging.csproj" />
     <Project Path="sources/Franz.Common.MongoDB/Franz.Common.MongoDB.csproj" />
+    <Project Path="sources/Franz.Common.DynamoDB/Franz.Common.DynamoDB.csproj" />
     <Project Path="sources/Franz.Common.MultiTenancy/Franz.Common.MultiTenancy.csproj" />
     <Project Path="sources/Franz.Common.Reflection/Franz.Common.Reflection.csproj" />
     <Project Path="sources/Franz.Common.Serialization/Franz.Common.Serialization.csproj" />
@@ -102,6 +103,7 @@
     <Project Path="tests/Franz.Common.Mediator.Tests/Franz.Common.Mediator.Tests.csproj" Id="72f4d006-188b-4a8b-b0c9-31f1aef11c3d" />
     <Project Path="tests/Franz.Common.MultiTenancy.Tests/Franz.Common.MultiTenancy.Tests.csproj" />
     <Project Path="tests/Franz.Common.MongoDB.Tests/Franz.Common.MongoDB.Tests.csproj" />
+    <Project Path="tests/Franz.Common.DynamoDB.Tests/Franz.Common.DynamoDB.Tests.csproj" />
     <Project Path="tests/Franz.Common.Messaging.Hosting.Kafka.Tests/Franz.Common.Messaging.Hosting.Kafka.Tests.csproj" />
     <Project Path="tests/Franz.Common.Messaging.Hosting.Mediator.Tests/Franz.Common.Messaging.Hosting.Mediator.Tests.csproj" />
     <Project Path="tests/Franz.Common.Messaging.Hosting.RabbitMQ.Tests/Franz.Common.Messaging.Hosting.RabbitMQ.Tests.csproj" />
