@@ -1,180 +1,287 @@
 using Franz.Common.Business.Domain;
-using Franz.Common.Mediator.Messages;
+using Franz.Common.Business.Events;
 using Franz.Common.Mediator.Dispatchers;
+using Franz.Common.Mediator.Messages;
+using Franz.Common.MultiTenancy;
+using Franz.Common.MongoDB.Events;
+using Franz.Common.MongoDB.Exceptions;
 using MongoDB.Driver;
 using System.Text.Json;
-using Franz.Common.MongoDB.Events;
-using Franz.Common.Business.Events;
-using Franz.Common.MultiTenancy;
 
-namespace Franz.Common.MongoDB.Repositories.Implementations
+namespace Franz.Common.MongoDB.Repositories.Implementations;
+
+public sealed class MongoAggregateRepository<TAggregate, TEvent>
+    : IAggregateRepository<TAggregate, TEvent>
+    where TAggregate : AggregateRoot<TEvent>
+    where TEvent : IDomainEvent
 {
-  /// <summary>
-  /// MongoDB event-store repository. When a tenant execution accessor is registered,
-  /// events are stamped and queried by tenant. Without an accessor, the repository
-  /// operates only on legacy/non-tenant events whose TenantId is null.
-  /// </summary>
-  public class MongoAggregateRepository<TAggregate, TEvent>
-      : IAggregateRepository<TAggregate, TEvent>
-      where TAggregate : AggregateRoot<TEvent>
-      where TEvent : IDomainEvent
-  {
     private readonly IMongoCollection<StoredEvent> _eventCollection;
-    private readonly IDispatcher _mediator;
+    private readonly IDispatcher _dispatcher;
     private readonly ITenantExecutionContextAccessor? _tenantContextAccessor;
 
-    /// <summary>
-    /// Retains the original constructor signature for existing consumers.
-    /// </summary>
-    public MongoAggregateRepository(IMongoDatabase database, IDispatcher mediator)
-        : this(database, mediator, null)
+    public MongoAggregateRepository(IMongoDatabase database, IDispatcher dispatcher)
+        : this(database, dispatcher, null)
     {
     }
 
     public MongoAggregateRepository(
         IMongoDatabase database,
-        IDispatcher mediator,
+        IDispatcher dispatcher,
         ITenantExecutionContextAccessor? tenantContextAccessor)
     {
-      ArgumentNullException.ThrowIfNull(database);
-      _eventCollection = database.GetCollection<StoredEvent>("Events");
-      _mediator = mediator ?? throw new ArgumentNullException(nameof(mediator));
-      _tenantContextAccessor = tenantContextAccessor;
+        ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(dispatcher);
+
+        _eventCollection = database.GetCollection<StoredEvent>("Events");
+        _dispatcher = dispatcher;
+        _tenantContextAccessor = tenantContextAccessor;
     }
 
-    /// <summary>
-    /// Loads an aggregate by replaying only events owned by the current tenant.
-    /// Without a tenant accessor, only non-tenant legacy events are visible.
-    /// </summary>
     public async Task<TAggregate?> GetByIdAsync(Guid id)
     {
-      var tenantId = GetTenantIdOrThrow();
-      var filter = TenantFilter(tenantId)
-          & Builders<StoredEvent>.Filter.Eq(e => e.AggregateId, id);
+        var tenantId = GetTenantIdOrThrow();
+        var filter = TenantFilter(tenantId)
+            & Builders<StoredEvent>.Filter.Eq(item => item.AggregateId, id);
 
-      var storedEvents = await _eventCollection
-          .Find(filter)
-          .SortBy(e => e.OccurredOn)
-          .ToListAsync()
-          .ConfigureAwait(false);
+        var storedEvents = await _eventCollection
+            .Find(filter)
+            .SortBy(item => item.StreamVersion)
+            .ToListAsync()
+            .ConfigureAwait(false);
 
-      if (!storedEvents.Any())
-        throw new NotFoundException(
-            $"{typeof(TAggregate).Name} with ID '{id}' was not found for the current tenant.");
+        if (storedEvents.Count == 0)
+            throw new NotFoundException(
+                $"{typeof(TAggregate).Name} with ID '{id}' was not found for the current tenant.");
 
-      var domainEvents = storedEvents.Select(se =>
-      {
-        var type = Type.GetType(se.EventType, throwOnError: true)!;
-        return (TEvent)se.DeserializePayload(type);
-      }).ToList();
+        if (storedEvents.Any(item => item.StreamVersion is null))
+            throw new InvalidOperationException(
+                $"The event stream for aggregate '{id}' contains legacy events. Run MongoEventStoreMigration before replay.");
 
-      var aggregate = (TAggregate)Activator.CreateInstance(typeof(TAggregate), true)!;
-      aggregate.Rehydrate(id, domainEvents);
-      return aggregate;
+        var domainEvents = storedEvents.Select(item =>
+        {
+            var eventType = Type.GetType(item.EventType, throwOnError: true)!;
+            return (TEvent)item.DeserializePayload(eventType);
+        }).ToList();
+
+        var aggregate = (TAggregate)Activator.CreateInstance(typeof(TAggregate), nonPublic: true)!;
+        aggregate.Rehydrate(id, domainEvents);
+        return aggregate;
     }
 
-    /// <summary>
-    /// Persists uncommitted events with the current tenant identity and publishes them.
-    /// The tenant identity is derived from the validated execution context, never event metadata.
-    /// </summary>
     public async Task SaveAsync(TAggregate aggregate)
     {
-      ArgumentNullException.ThrowIfNull(aggregate);
-      var tenantId = GetTenantIdOrThrow();
-      var uncommitted = aggregate.GetUncommittedChanges().Cast<TEvent>().ToList();
-      if (!uncommitted.Any()) return;
+        ArgumentNullException.ThrowIfNull(aggregate);
 
-      var aggregateId = aggregate.Id;
-      if (aggregateId == Guid.Empty)
-        throw new InvalidOperationException("A tenant-owned aggregate must have a non-empty identifier.");
+        var tenantId = GetTenantIdOrThrow();
+        var changes = aggregate.GetUncommittedChanges().Cast<TEvent>().ToArray();
+        if (changes.Length == 0)
+            return;
 
-      foreach (var domainEvent in uncommitted)
-      {
-        if (domainEvent.AggregateId != aggregateId)
-          throw new InvalidOperationException(
-              "A domain event cannot be persisted into an aggregate stream with a different identifier.");
-      }
+        var aggregateId = aggregate.Id;
+        if (aggregateId == Guid.Empty)
+            throw new InvalidOperationException("An event-sourced aggregate must have a non-empty identifier.");
 
-      var storedEvents = uncommitted.Select(ev => new StoredEvent
-      {
-        EventId = ev.EventId,
-        AggregateId = aggregateId,
-        TenantId = tenantId,
-        AggregateType = ev.AggregateType,
-        EventType = ev.GetType().AssemblyQualifiedName!,
-        OccurredOn = ev.OccurredOn,
-        CorrelationId = ev.CorrelationId ?? Guid.Empty,
-        Payload = JsonSerializer.Serialize(ev)
-      }).ToList();
+        foreach (var domainEvent in changes)
+        {
+            if (domainEvent.AggregateId != aggregateId)
+                throw new InvalidOperationException(
+                    "A domain event cannot be appended to a stream with a different aggregate identifier.");
+        }
 
-      await _eventCollection.InsertManyAsync(storedEvents).ConfigureAwait(false);
-      aggregate.MarkChangesAsCommitted();
+        var expectedVersion = (long)aggregate.Version - changes.Length;
+        var storedEvents = changes.Select((domainEvent, index) => new StoredEvent
+        {
+            EventId = domainEvent.EventId,
+            AggregateId = aggregateId,
+            TenantId = tenantId,
+            AggregateType = domainEvent.AggregateType,
+            EventType = domainEvent.GetType().AssemblyQualifiedName!,
+            OccurredOn = domainEvent.OccurredOn,
+            CorrelationId = domainEvent.CorrelationId ?? Guid.Empty,
+            StreamVersion = expectedVersion + index + 1,
+            Payload = JsonSerializer.Serialize(domainEvent)
+        }).ToArray();
 
-      foreach (var ev in uncommitted)
-        await _mediator.PublishEventAsync(ev).ConfigureAwait(false);
+        using var session = await _eventCollection.Database.Client
+            .StartSessionAsync(cancellationToken: CancellationToken.None)
+            .ConfigureAwait(false);
+
+        session.StartTransaction();
+
+        try
+        {
+            var streamFilter = TenantFilter(tenantId)
+                & Builders<StoredEvent>.Filter.Eq(item => item.AggregateId, aggregateId);
+
+            var legacyEventCount = await _eventCollection.CountDocumentsAsync(
+                session,
+                streamFilter & Builders<StoredEvent>.Filter.Exists(item => item.StreamVersion, false),
+                cancellationToken: CancellationToken.None).ConfigureAwait(false);
+
+            if (legacyEventCount > 0)
+                throw new InvalidOperationException(
+                    $"The event stream for aggregate '{aggregateId}' contains legacy events. Run MongoEventStoreMigration before appending.");
+
+            var latestEvent = await _eventCollection
+                .Find(session, streamFilter)
+                .SortByDescending(item => item.StreamVersion)
+                .FirstOrDefaultAsync()
+                .ConfigureAwait(false);
+
+            if (latestEvent?.StreamVersion is null && latestEvent is not null)
+                throw new InvalidOperationException(
+                    $"The event stream for aggregate '{aggregateId}' contains legacy events. Run MongoEventStoreMigration before appending.");
+
+            var actualVersion = latestEvent?.StreamVersion ?? -1L;
+            if (actualVersion != expectedVersion)
+                throw new MongoAggregateConcurrencyException(aggregateId, expectedVersion, actualVersion);
+
+            await _eventCollection.InsertManyAsync(
+                session,
+                storedEvents,
+                new InsertManyOptions { IsOrdered = true },
+                CancellationToken.None).ConfigureAwait(false);
+
+            await session.CommitTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (MongoBulkWriteException<StoredEvent> exception)
+            when (exception.WriteErrors.Any(error => error.Code == 11000))
+        {
+            await AbortTransactionSafelyAsync(session).ConfigureAwait(false);
+            await ThrowIfStreamAdvancedAsync(tenantId, aggregateId, expectedVersion, exception)
+                .ConfigureAwait(false);
+            throw;
+        }
+        catch (MongoWriteException exception) when (exception.WriteError?.Code == 11000)
+        {
+            await AbortTransactionSafelyAsync(session).ConfigureAwait(false);
+            await ThrowIfStreamAdvancedAsync(tenantId, aggregateId, expectedVersion, exception)
+                .ConfigureAwait(false);
+            throw;
+        }
+        catch (MongoCommandException exception) when (exception.Code == 112)
+        {
+            await AbortTransactionSafelyAsync(session).ConfigureAwait(false);
+            await ThrowIfStreamAdvancedAsync(tenantId, aggregateId, expectedVersion, exception)
+                .ConfigureAwait(false);
+            throw;
+        }
+        catch
+        {
+            await AbortTransactionSafelyAsync(session).ConfigureAwait(false);
+            throw;
+        }
+
+        aggregate.MarkChangesAsCommitted();
+
+        foreach (var domainEvent in changes)
+            await _dispatcher.PublishEventAsync(domainEvent).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Deletes only events belonging to the current tenant and aggregate.
-    /// </summary>
     public Task DeleteAsync(Guid id)
     {
-      var tenantId = GetTenantIdOrThrow();
-      var filter = TenantFilter(tenantId)
-          & Builders<StoredEvent>.Filter.Eq(e => e.AggregateId, id);
+        var tenantId = GetTenantIdOrThrow();
+        var filter = TenantFilter(tenantId)
+            & Builders<StoredEvent>.Filter.Eq(item => item.AggregateId, id);
 
-      return _eventCollection.DeleteManyAsync(filter);
+        return _eventCollection.DeleteManyAsync(filter);
     }
 
-    /// <summary>
-    /// Creates tenant/aggregate replay and tenant/event identity indexes.
-    /// Invoke from a deployment/index migration, not on every request.
-    /// </summary>
     public async Task CreateTenantIndexesAsync(CancellationToken cancellationToken = default)
     {
-      var replayKeys = Builders<StoredEvent>.IndexKeys
-          .Ascending(e => e.TenantId)
-          .Ascending(e => e.AggregateId)
-          .Ascending(e => e.OccurredOn);
-      var eventIdentityKeys = Builders<StoredEvent>.IndexKeys
-          .Ascending(e => e.TenantId)
-          .Ascending(e => e.EventId);
+        var replayKeys = Builders<StoredEvent>.IndexKeys
+            .Ascending(item => item.TenantId)
+            .Ascending(item => item.AggregateId)
+            .Ascending(item => item.OccurredOn);
 
-      await _eventCollection.Indexes.CreateManyAsync(
-          new[]
-          {
-            new CreateIndexModel<StoredEvent>(
-                replayKeys,
-                new CreateIndexOptions { Name = "ix_tenant_aggregate_replay" }),
-            new CreateIndexModel<StoredEvent>(
-                eventIdentityKeys,
-                new CreateIndexOptions { Name = "ux_tenant_event_id", Unique = true })
-          },
-          cancellationToken).ConfigureAwait(false);
+        var eventIdentityKeys = Builders<StoredEvent>.IndexKeys
+            .Ascending(item => item.TenantId)
+            .Ascending(item => item.EventId);
+
+        var streamVersionKeys = Builders<StoredEvent>.IndexKeys
+            .Ascending(item => item.TenantId)
+            .Ascending(item => item.AggregateId)
+            .Ascending(item => item.StreamVersion);
+
+        await _eventCollection.Indexes.CreateManyAsync(
+            new[]
+            {
+                new CreateIndexModel<StoredEvent>(
+                    replayKeys,
+                    new CreateIndexOptions { Name = "ix_tenant_aggregate_replay" }),
+                new CreateIndexModel<StoredEvent>(
+                    eventIdentityKeys,
+                    new CreateIndexOptions { Name = "ux_tenant_event_id", Unique = true }),
+                new CreateIndexModel<StoredEvent>(
+                    streamVersionKeys,
+                    new CreateIndexOptions
+                    {
+                        Name = "ux_tenant_aggregate_stream_version",
+                        Unique = true
+                    })
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     private Guid? GetTenantIdOrThrow()
     {
-      if (_tenantContextAccessor is null)
-        return null;
+        if (_tenantContextAccessor is null)
+            return null;
 
-      var tenantId = _tenantContextAccessor.Current?.TenantId;
-      if (tenantId is null || tenantId == Guid.Empty)
-        throw new TenantIsolationException(
-            "MongoDB aggregate operations require a validated tenant execution context.");
+        var tenantId = _tenantContextAccessor.Current?.TenantId;
+        if (tenantId is null || tenantId == Guid.Empty)
+            throw new TenantIsolationException(
+                "MongoDB aggregate operations require a validated tenant execution context.");
 
-      return tenantId.Value;
+        return tenantId.Value;
     }
 
     private static FilterDefinition<StoredEvent> TenantFilter(Guid? tenantId)
-        => Builders<StoredEvent>.Filter.Eq(eventDocument => eventDocument.TenantId, tenantId);
-  }
+        => Builders<StoredEvent>.Filter.Eq(item => item.TenantId, tenantId);
 
-  /// <summary>
-  /// Exception thrown when a requested aggregate is not found in the event store.
-  /// </summary>
-  public class NotFoundException : Exception
-  {
-    public NotFoundException(string message) : base(message) { }
-  }
+    private async Task ThrowIfStreamAdvancedAsync(
+        Guid? tenantId,
+        Guid aggregateId,
+        long expectedVersion,
+        Exception originalException)
+    {
+        var filter = TenantFilter(tenantId)
+            & Builders<StoredEvent>.Filter.Eq(item => item.AggregateId, aggregateId);
+
+        var latestEvent = await _eventCollection
+            .Find(filter)
+            .SortByDescending(item => item.StreamVersion)
+            .FirstOrDefaultAsync()
+            .ConfigureAwait(false);
+
+        var actualVersion = latestEvent?.StreamVersion;
+        if (actualVersion is not null && actualVersion.Value > expectedVersion)
+            throw new MongoAggregateConcurrencyException(
+                aggregateId,
+                expectedVersion,
+                actualVersion,
+                originalException);
+    }
+
+    private static async Task AbortTransactionSafelyAsync(IClientSessionHandle session)
+    {
+        if (!session.IsInTransaction)
+            return;
+
+        try
+        {
+            await session.AbortTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (MongoException)
+        {
+            // Preserve the original transaction failure.
+        }
+    }
+}
+
+public sealed class NotFoundException : Exception
+{
+    public NotFoundException(string message) : base(message)
+    {
+    }
 }
