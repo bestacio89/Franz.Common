@@ -1,5 +1,7 @@
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
+using Amazon.Extensions.NETCore.Setup;
+using Amazon.Runtime;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using FluentAssertions;
@@ -45,6 +47,12 @@ public sealed class DynamoDbClientRegistrationTests : IAsyncLifetime
 
         var services = new ServiceCollection();
         services.AddFranzDynamoDb(configuration);
+        services.Configure<AWSOptions>(options =>
+        {
+            options.Credentials = new BasicAWSCredentials(
+                "AKIAIOSFODNN7EXAMPLE",
+                "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY");
+        });
 
         await using var provider = services.BuildServiceProvider();
         var firstClient = provider.GetRequiredService<IAmazonDynamoDB>();
