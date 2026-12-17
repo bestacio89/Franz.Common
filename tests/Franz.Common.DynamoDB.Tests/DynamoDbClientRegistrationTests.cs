@@ -19,12 +19,7 @@ public sealed class DynamoDbClientRegistrationTests : IAsyncLifetime
         .WithEnvironment("EXTENDDB__STORAGE__SQLITE__PATH", ":memory:")
         .WithWaitStrategy(
             Wait.ForUnixContainer()
-                .UntilInternalTcpPortIsAvailable(
-                    18080,
-                    options => options
-                        .WithTimeout(TimeSpan.FromSeconds(60))
-                        .WithInterval(TimeSpan.FromSeconds(1))
-                        .WithRetries(60)))
+                .UntilContainerIsHealthy())
         .Build();
 
     public async Task InitializeAsync()
