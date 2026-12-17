@@ -1,6 +1,10 @@
 # Franz.Common.DynamoDB
 
-Native AWS DynamoDB integration for Franz.Common.
+> Native AWS DynamoDB client integration for Franz.Common applications.
+
+## Overview
+
+Franz.Common.DynamoDB provides the AWS SDK V4 low-level DynamoDB client and standard dependency-injection registration for .NET 10 applications. It establishes a provider boundary without introducing relational persistence abstractions or coupling to other database providers.
 
 ## Current capability boundary
 
@@ -10,25 +14,32 @@ The package uses the AWS SDK low-level **IAmazonDynamoDB** client. It does not d
 
 ## Installation
 
-    dotnet add package Franz.Common.DynamoDB
+```bash
+dotnet add package Franz.Common.DynamoDB
+```
 
 ## Registration
 
 Configure the standard AWS configuration section and register the client:
 
-    using Franz.Common.DynamoDB.Extensions;
-    builder.Services.AddFranzDynamoDb(builder.Configuration);
+```csharp
+using Franz.Common.DynamoDB.Extensions;
+
+builder.Services.AddFranzDynamoDb(builder.Configuration);
+```
 
 Example local configuration for ExtendDB:
 
-    {
-      "AWS": {
-        "Region": "us-east-1",
-        "ServiceURL": "http://localhost:18080",
-        "AccessKey": "AKIAIOSFODNN7EXAMPLE",
-        "SecretKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
-      }
-    }
+```json
+{
+  "AWS": {
+    "Region": "us-east-1",
+    "ServiceURL": "http://localhost:18080",
+    "AccessKey": "AKIAIOSFODNN7EXAMPLE",
+    "SecretKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+  }
+}
+```
 
 The example credentials are seeded by ExtendDB's development image. They are not AWS credentials and must never be used against an AWS account. Do not commit real credentials. In AWS environments, use the standard SDK credential provider chain and omit the local ServiceURL override.
 
@@ -45,3 +56,7 @@ The development image serves plain HTTP and does not provide production access c
 ## Architecture and roadmap
 
 See [DynamoDB Provider Architecture](../../Docs/Architecture/dynamodb-provider.md) for package boundaries, local testing limitations, future native DynamoDB semantics, tenant isolation constraints and the TDD checkpoint sequence.
+
+## License
+
+MIT
