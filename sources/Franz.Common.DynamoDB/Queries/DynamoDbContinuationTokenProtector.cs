@@ -116,13 +116,13 @@ internal sealed class DynamoDbContinuationTokenProtector
         return Convert.FromBase64String(normalized);
     }
 
-    private sealed record TokenPayload(
+    public sealed record TokenPayload(
         int Version,
         string KeyId,
         string QueryFingerprint,
         Dictionary<string, TokenScalar> LastEvaluatedKey);
 
-    private sealed record TokenScalar(string Type, string Value)
+    public sealed record TokenScalar(string Type, string Value)
     {
         public static TokenScalar FromAttributeValue(AttributeValue value)
         {
