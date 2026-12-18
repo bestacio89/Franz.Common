@@ -39,13 +39,13 @@ public sealed class DynamoDbTransactionAndBatchContractTests
             Arg.Is<TransactWriteItemsRequest>(awsRequest =>
                 awsRequest.ClientRequestToken == "ddb05-idempotency-token"
                 && awsRequest.TransactItems.Count == 4
-                && awsRequest.TransactItems[0].Put is not null
+                && awsRequest.TransactItems[0].Put != null
                 && awsRequest.TransactItems[0].Put.ConditionExpression == "attribute_not_exists(#__franz_pk)"
-                && awsRequest.TransactItems[1].Put is not null
+                && awsRequest.TransactItems[1].Put != null
                 && awsRequest.TransactItems[1].Put.ConditionExpression == "#__franz_version = :__franz_expected_version"
-                && awsRequest.TransactItems[2].Delete is not null
+                && awsRequest.TransactItems[2].Delete != null
                 && awsRequest.TransactItems[2].Delete.ConditionExpression == "#__franz_version = :__franz_expected_version"
-                && awsRequest.TransactItems[3].ConditionCheck is not null
+                && awsRequest.TransactItems[3].ConditionCheck != null
                 && awsRequest.TransactItems[3].ConditionCheck.ConditionExpression == "#status = :expected"),
             Arg.Any<CancellationToken>());
     }
@@ -122,8 +122,8 @@ public sealed class DynamoDbTransactionAndBatchContractTests
         await client.Received(1).BatchWriteItemAsync(
             Arg.Is<BatchWriteItemRequest>(awsRequest =>
                 awsRequest.RequestItems[TableName].Count == 2
-                && awsRequest.RequestItems[TableName].All(write => write.DeleteRequest is not null)
-                && awsRequest.RequestItems[TableName].All(write => write.PutRequest is null)),
+                && awsRequest.RequestItems[TableName].All(write => write.DeleteRequest != null)
+                && awsRequest.RequestItems[TableName].All(write => write.PutRequest == null)),
             Arg.Any<CancellationToken>());
     }
 
