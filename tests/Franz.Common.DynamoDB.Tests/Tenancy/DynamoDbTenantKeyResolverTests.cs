@@ -1,5 +1,6 @@
 using System.Text;
 using FluentAssertions;
+using Franz.Common.DynamoDB.Keys;
 using Franz.Common.DynamoDB.Tenancy;
 using Franz.Common.MultiTenancy;
 using Franz.Common.MultiTenancy.Models;
@@ -33,7 +34,8 @@ public sealed class DynamoDbTenantKeyResolverTests
         var first = resolver.Resolve("orders");
         var second = resolver.Resolve("orders");
 
-        second.Should().Be(first);
+        second.PartitionKey.Should().Be(first.PartitionKey);
+        second.SortKey.Should().BeNull();
     }
 
     [Fact]
