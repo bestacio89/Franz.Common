@@ -38,7 +38,7 @@ The repository contains independently packaged components. The following groups 
 | Domain and application | `Franz.Common.Business`, `Franz.Common.Mediator`, `Franz.Common.Mediator.SourceGenerator` | DDD contracts, factories, dispatch and generated registrations |
 | Messaging | `Franz.Common.Messaging`, `Franz.Common.Messaging.Hosting`, `Franz.Common.Messaging.Kafka`, `Franz.Common.Messaging.RabbitMQ` | Broker-neutral message contracts, transport integrations and hosted listeners |
 | Saga orchestration | `Franz.Common.Messaging.Sagas` | Saga lifecycle, inbound event handling, retries, audit and persistence adapters |
-| Persistence | `Franz.Common.EntityFramework`, provider-specific EF packages, `Franz.Common.MongoDB`, `Franz.Common.AzureCosmosDB`, `Franz.Common.DynamoDB` | Relational, document and key-value persistence integrations |
+| Persistence | `Franz.Common.EntityFramework`, provider-specific EF packages, `Franz.Common.MongoDB`, `Franz.Common.AzureCosmosDB`, `Franz.Common.DynamoDB` | Relational, document and key-value persistence integrations, including tenant-scoped DynamoDB document queries and authenticated pagination |
 | Messaging persistence | `Franz.Common.Messaging.EntityFramework`, `Franz.Common.Messaging.AzureCosmosDB` | Provider-specific inbox and outbox stores over messaging contracts |
 | HTTP and RPC | `Franz.Common.Http.*`, `Franz.Common.Grpc`, `Franz.Common.Grpc.AspNetCore` | HTTP pipeline, clients, identity, multi-tenancy and gRPC boundaries |
 | Platform services | `Franz.Common.Caching`, `Franz.Common.MultiTenancy`, `Franz.Common.Identity`, `Franz.Common.SSO`, `Franz.Common.Logging` | Caching, tenant context, identity and operational concerns |
