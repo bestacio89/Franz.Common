@@ -131,8 +131,9 @@ public sealed class DynamoDbDocumentRepository<T>
         };
 
         var response = await _client.QueryAsync(request, cancellationToken).ConfigureAwait(false);
-        var documents = new List<DynamoDbDocument<T>>(response.Items.Count);
-        foreach (var item in response.Items)
+        var responseItems = response.Items ?? [];
+        var documents = new List<DynamoDbDocument<T>>(responseItems.Count);
+        foreach (var item in responseItems)
         {
             var version = ReadVersion(item);
             var documentAttributes = new Dictionary<string, AttributeValue>(item, StringComparer.Ordinal);
