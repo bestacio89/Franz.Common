@@ -8,7 +8,7 @@ Franz.Common.DynamoDB provides the AWS SDK V4 low-level DynamoDB client and stan
 
 ## Current capability boundary
 
-The initial DDB-01 checkpoint provides AWS SDK V4 client registration only. It deliberately does not yet expose document repositories, key conventions, tenant-key resolution, transactions, batch helpers, table provisioning or object-mapping abstractions. Those capabilities will be introduced only after their behavior is specified by tests in subsequent bounded checkpoints.
+DDB-01 provides AWS SDK V4 client registration. DDB-02 adds a typed DynamoDB primary-key model and tenant-aware partition-key resolution. The package does not yet expose document repositories, query/pagination helpers, transactions, batch operations, table provisioning or object-mapping abstractions.
 
 The package uses the AWS SDK low-level **IAmazonDynamoDB** client. It does not depend on Entity Framework Core, MongoDB, Azure Cosmos DB or Franz messaging packages.
 
@@ -45,6 +45,8 @@ The example credentials are seeded by ExtendDB's development image. They are not
 
 The AWS SDK integration registers service clients as singletons. AWS clients are thread-safe and intended to be reused. Do not construct a new AmazonDynamoDBClient per request.
 
+The registration also supplies a scoped `ITenantExecutionContextAccessor` when the host has not registered one and adds `DynamoDbTenantKeyResolver` as scoped. A host-specific accessor registered before this extension is preserved.
+
 ## Local integration testing
 
 The test project uses Testcontainers with the version-pinned ExtendDB development image. ExtendDB speaks the DynamoDB wire protocol and verifies AWS Signature Version 4 requests. The fixture binds its HTTP port to a dynamically assigned host port and uses in-memory SQLite storage so every test starts with an empty database.
@@ -60,3 +62,29 @@ See [DynamoDB Provider Architecture](../../Docs/Architecture/dynamodb-provider.m
 ## License
 
 MIT
+
+
+## Tenant-aware keys
+
+Resolve keys only after the request or message execution boundary has established a validated active tenant context:
+
+```csharp
+using Franz.Common.DynamoDB.Keys;
+using Franz.Common.DynamoDB.Tenancy;
+
+var key = tenantKeyResolver.Resolve(
+    logicalPartitionKey: "orders",
+    sortKey: DynamoDbKeyValue.FromString("ORDER#2026-0001"));
+```
+
+The resolver derives the tenant identifier from `ITenantExecutionContextAccessor.Current`; callers cannot supply or override it. The physical partition key is:
+
+```text
+TENANT#{tenant-guid:D}#PARTITION#{base64url(utf8(logical-partition-key))}
+```
+
+Applications choose the logical partition strategy, including multiple logical partitions per tenant where needed to distribute traffic. The framework contributes the tenant boundary but does not prescribe a table layout or universal access pattern.
+
+`DynamoDbItemKey` supports a string partition key and an optional typed sort key. `DynamoDbKeyValue` supports string, number and binary sort-key values. String and binary sort keys are limited to 1024 bytes; partition keys are limited to 2048 UTF-8 bytes. Numeric values are validated against DynamoDB's 38-significant-digit and exponent constraints without conversion through floating point or decimal. Binary values are defensively copied.
+
+Missing or inactive tenant context fails closed with `TenantIsolationException`. The resolver is a key-isolation primitive, not authorization. Applications must still authorize tenant access at service boundaries; pooled AWS deployments should additionally consider IAM `dynamodb:LeadingKeys` policies.
