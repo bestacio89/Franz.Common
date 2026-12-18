@@ -3,7 +3,7 @@ namespace Franz.Common.DynamoDB.Documents;
 /// <summary>Describes the primary-key attribute names for an existing DynamoDB table.</summary>
 public sealed class DynamoDbTableDefinition
 {
-    public const string VersionAttributeName = "__franz_version";
+    public const string DefaultVersionAttributeName = "__franz_version";
 
     public DynamoDbTableDefinition(
         string tableName,
@@ -19,10 +19,10 @@ public sealed class DynamoDbTableDefinition
         if (string.Equals(partitionKeyAttributeName, sortKeyAttributeName, StringComparison.Ordinal))
             throw new ArgumentException("The partition and sort key attribute names must be different.", nameof(sortKeyAttributeName));
 
-        if (string.Equals(partitionKeyAttributeName, VersionAttributeName, StringComparison.Ordinal)
-            || string.Equals(sortKeyAttributeName, VersionAttributeName, StringComparison.Ordinal))
+        if (string.Equals(partitionKeyAttributeName, DefaultVersionAttributeName, StringComparison.Ordinal)
+            || string.Equals(sortKeyAttributeName, DefaultVersionAttributeName, StringComparison.Ordinal))
         {
-            throw new ArgumentException($"The attribute name '{VersionAttributeName}' is reserved by Franz.Common.DynamoDB.");
+            throw new ArgumentException($"The attribute name '{DefaultVersionAttributeName}' is reserved by Franz.Common.DynamoDB.");
         }
 
         TableName = tableName;
@@ -33,5 +33,5 @@ public sealed class DynamoDbTableDefinition
     public string TableName { get; }
     public string PartitionKeyAttributeName { get; }
     public string? SortKeyAttributeName { get; }
-    public string VersionAttributeName => VersionAttributeName;
+    public string VersionAttributeName => DefaultVersionAttributeName;
 }
