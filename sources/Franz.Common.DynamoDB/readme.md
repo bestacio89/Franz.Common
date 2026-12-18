@@ -8,7 +8,7 @@ Franz.Common.DynamoDB provides the AWS SDK V4 low-level DynamoDB client and stan
 
 ## Current capability boundary
 
-DDB-01 provides AWS SDK V4 client registration. DDB-02 adds a typed DynamoDB primary-key model and tenant-aware partition-key resolution. The package does not yet expose document repositories, query/pagination helpers, transactions, batch operations, table provisioning or object-mapping abstractions.
+DDB-01 provides AWS SDK V4 client registration. DDB-02 adds a typed DynamoDB primary-key model and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. Query/pagination, transactions, batch operations, table provisioning and generated mapping remain out of scope.
 
 The package uses the AWS SDK low-level **IAmazonDynamoDB** client. It does not depend on Entity Framework Core, MongoDB, Azure Cosmos DB or Franz messaging packages.
 
@@ -57,7 +57,7 @@ The development image serves plain HTTP and does not provide production access c
 
 ## Architecture and roadmap
 
-See [DynamoDB Provider Architecture](../../Docs/Architecture/dynamodb-provider.md) for package boundaries, local testing limitations, future native DynamoDB semantics, tenant isolation constraints and the TDD checkpoint sequence.
+See [DynamoDB Provider Architecture](../../Docs/Architecture/dynamodb-provider.md) for package boundaries, local testing limitations, native DynamoDB semantics, tenant isolation constraints and the TDD checkpoint sequence.
 
 ## License
 
@@ -88,3 +88,30 @@ Applications choose the logical partition strategy, including multiple logical p
 `DynamoDbItemKey` supports a string partition key and an optional typed sort key. `DynamoDbKeyValue` supports string, number and binary sort-key values. String and binary sort keys are limited to 1024 bytes; partition keys are limited to 2048 UTF-8 bytes. Numeric values are validated against DynamoDB's 38-significant-digit and exponent constraints without conversion through floating point or decimal. Binary values are defensively copied.
 
 Missing or inactive tenant context fails closed with `TenantIsolationException`. The resolver is a key-isolation primitive, not authorization. Applications must still authorize tenant access at service boundaries; pooled AWS deployments should additionally consider IAM `dynamodb:LeadingKeys` policies.
+
+## Native document persistence (DDB-03)
+
+The provider exposes a point-oriented document repository without imposing a CLR reflection mapper or a universal table layout. The consuming application supplies an explicit `IDynamoDbDocumentSerializer<T>`, and configures the existing table's primary-key attributes:
+
+```csharp
+var table = new DynamoDbTableDefinition(
+    tableName: "Orders",
+    partitionKeyAttributeName: "pk",
+    sortKeyAttributeName: "sk");
+
+var repository = new DynamoDbDocumentRepository<OrderDocument>(
+    dynamoDbClient,
+    tenantKeyResolver,
+    table,
+    orderDocumentSerializer);
+```
+
+Repository methods accept an application logical partition key and optional typed sort key. The repository resolves the tenant-scoped physical partition key internally; callers never pass a tenant identifier or physical key.
+
+- `CreateAsync` conditionally inserts and starts at version 1. Duplicate keys raise `DynamoDbDocumentAlreadyExistsException`.
+- `GetAsync` performs a point read and returns null when no item exists. Strongly consistent reads can be requested for the base table.
+- `ReplaceAsync` replaces the complete document and increments its version only if the expected version matches.
+- `DeleteAsync` requires the expected version.
+- Conditional replace/delete failures raise `DynamoDbConcurrencyException`. The provider does not claim to distinguish missing items from stale versions when DynamoDB's conditional failure does not provide that distinction.
+
+The provider reserves `__franz_version` and the configured primary-key attribute names. Serializers must not emit those attributes. Table creation, query/pagination, partial updates, transactions, batch operations and source-generated mapping belong to later checkpoints. The serializer contract is explicit and application-owned; no runtime reflection mapping is performed by the provider.
