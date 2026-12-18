@@ -2,7 +2,7 @@
 
 ## Status
 
-DDB-01 establishes the provider package boundary, AWS SDK client registration and a repeatable ExtendDB integration fixture. DDB-02 adds typed primary-key values and tenant-aware partition-key resolution. Document persistence, queries, transactions, batch operations and mapping remain out of scope.
+DDB-01 establishes the provider package boundary, AWS SDK client registration and a repeatable ExtendDB integration fixture. DDB-02 adds typed primary-key values and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. Query/pagination, transactions, batch operations and generated mapping remain out of scope.
 
 The provider is greenfield. Its design must preserve DynamoDB-native semantics rather than emulate relational EF Core behavior.
 
@@ -13,7 +13,8 @@ The provider is greenfield. Its design must preserve DynamoDB-native semantics r
 | DynamoDB SDK client and AWS configuration | Franz.Common.DynamoDB |
 | Tenant execution context | Franz.Common.MultiTenancy |
 | Tenant-aware key resolution | Franz.Common.DynamoDB |
-| Explicit document serialization (future checkpoint) | Franz.Common.DynamoDB |
+| Explicit document serialization contract | Franz.Common.DynamoDB |
+| Concrete document serializer implementation | Consuming application |
 | Application access patterns and table/key design | Consuming application |
 | Local DynamoDB-compatible integration service | Test infrastructure only |
 | AWS-managed-service contract validation | Separately gated integration environment |
@@ -67,6 +68,23 @@ The physical partition key is `TENANT#{tenant-guid:D}#PARTITION#{base64url(utf8(
 The resolver requires a present context, a non-empty tenant ID and an active tenant at resolution time. Missing or inactive context fails closed with `TenantIsolationException`. The default accessor and resolver are scoped registrations, and `TryAddScoped` preserves a host-provided accessor.
 
 This resolver is a tenant-key isolation primitive, not authorization. Application boundaries must still authorize tenant access. Pooled AWS deployments should consider IAM `dynamodb:LeadingKeys` policies as defense in depth; key prefixing alone is not authorization.
+
+### Native document persistence contract (DDB-03)
+
+`DynamoDbTableDefinition` describes an existing table name and its partition/sort-key attribute names. The provider does not create tables or infer schemas. The reserved numeric version attribute is `__franz_version`; serializers cannot emit or override the configured primary-key attributes or this version attribute.
+
+`IDynamoDbDocumentSerializer<T>` is an explicit application-owned mapping contract. It converts a document to a fresh `Dictionary<string, AttributeValue>` and deserializes a read-only attribute dictionary. The provider does not inspect CLR members, invoke runtime reflection mapping, or require a source generator. The serializer owns document-specific mapping; the repository owns physical key and version metadata.
+
+`DynamoDbDocumentRepository<T>` accepts only a logical partition component and optional typed sort key. It resolves the physical tenant key internally through `DynamoDbTenantKeyResolver`; callers cannot supply physical partition keys or tenant identifiers. The returned `DynamoDbDocument<T>` carries the deserialized value, resolved key and persisted version.
+
+The repository exposes four point operations:
+
+- `CreateAsync` uses conditional `PutItem` and starts the version at 1. A conditional conflict becomes `DynamoDbDocumentAlreadyExistsException`; the existing item is never overwritten.
+- `GetAsync` uses `GetItem` with the complete primary key and returns null for a missing item. Strong consistency is an explicit option for base-table reads.
+- `ReplaceAsync` replaces the complete serialized document and atomically increments the version only when the stored version equals the caller's expected version. It does not upsert or perform a read-before-write check.
+- `DeleteAsync` deletes only when the stored version equals the caller's expected version.
+
+Conditional replace/delete failures become `DynamoDbConcurrencyException`. DynamoDB does not establish from that failure alone whether the item is missing or its version is stale, so the provider deliberately does not perform a racy follow-up read or claim to distinguish those cases. Unrelated AWS service exceptions are allowed to propagate. All SDK operations propagate the supplied cancellation token. No operation uses Scan or table provisioning.
 
 ## Test-driven checkpoint sequence
 
@@ -135,33 +153,36 @@ Do not check in a permanently failing test project, speculative test files exclu
 
 ### DDB-03 — Native document persistence
 
+**Contract and table definition**
+
+- `IDynamoDbDocumentSerializer<T>` explicitly maps application documents to DynamoDB attributes; no runtime reflection mapper is introduced.
+- `DynamoDbTableDefinition` requires explicit table and primary-key attribute names and never provisions a table.
+- The provider reserves `__franz_version` and the configured primary-key attributes; serializer collisions fail before an SDK request.
+- `DynamoDbDocument<T>` returns the document, resolved physical key and persisted version.
+- Repository methods accept logical partition keys and resolve tenant identity internally through the validated tenant execution context.
+- Sort-key presence and type are checked against the configured table definition.
+
 **Create and read tests**
 
-- Create inserts a new item and preserves its complete supported attribute set.
-- Duplicate create fails deterministically and does not overwrite the existing item.
+- Create inserts an item using conditional `PutItem` and initializes version 1.
+- Duplicate create raises `DynamoDbDocumentAlreadyExistsException` and does not overwrite the existing item.
 - Point read uses the complete primary key and returns null for a missing item.
-- Tenant-scoped reads cannot return another tenant's item even when logical IDs match.
-- Strongly consistent reads are requested only for supported table/index paths.
-- Unsupported consistency requests against secondary indexes are rejected before the SDK call.
+- Tenant-scoped reads cannot return another tenant's item even when logical partition and sort keys match.
+- Consistent reads are passed explicitly to base-table `GetItem`.
+- Persisted version metadata is validated before deserialization; malformed or missing versions fail closed.
+- The serializer receives document attributes without provider-owned key/version attributes.
 
-**Update and delete tests**
+**Replace and delete tests**
 
-- Update changes only the requested attributes and preserves unrelated attributes.
-- Update of a missing item follows the documented missing-item contract and does not silently upsert.
-- Delete of a missing item follows a documented idempotency contract.
-- Conditional create/update/delete expressions are passed to DynamoDB and evaluated atomically.
-- Conditional failure is normalized to the provider concurrency/conflict contract without swallowing unrelated service exceptions.
+- Replace performs a complete document replacement; partial attribute updates are not implied.
+- Replace increments the version atomically only when the expected version matches.
+- Replace never upserts a missing item.
+- Delete requires the expected persisted version.
+- Conditional replace/delete failures raise `DynamoDbConcurrencyException`; the provider does not claim to distinguish missing items from stale versions using a racy follow-up read.
+- Duplicate-create conflicts are distinct from optimistic-concurrency failures.
+- Unrelated AWS service exceptions propagate unchanged.
 - CancellationToken is propagated through every SDK operation.
-- No operation silently falls back to Scan.
-
-**Optimistic concurrency tests**
-
-- A create establishes the initial version according to the agreed version contract.
-- Update succeeds when the expected version matches.
-- Update fails when the stored version is newer than the caller's expected version.
-- Two concurrent writers using the same expected version cannot both commit.
-- Failed conditional writes do not mutate the caller's tracked document/version state.
-- Conditional failures caused by unrelated business conditions are not mislabeled as stale-version conflicts.
+- No operation silently falls back to Scan or provisions tables.
 
 ### DDB-04 — Query and pagination
 
@@ -249,7 +270,7 @@ AWS contract tests must use an isolated account/role and unique resource namespa
 
 ## Native AOT
 
-DDB-01 makes no package-wide Native AOT claim. AWS SDK V4's DI integration has AOT-oriented improvements, but that does not prove that every DynamoDB operation, serialization path or consumer model is trim-safe. AOT qualification is deferred until the explicit serialization and persistence contracts exist. Prefer source-generated or manually registered metadata over runtime reflection when mapping is introduced.
+DDB-03 makes no package-wide Native AOT claim. The explicit serializer contract avoids framework runtime reflection, but the provider cannot claim consumer serializer or AWS SDK operation paths are trim-safe until the dedicated DDB-06 publish-and-execute smoke tests validate them. Prefer manual or generated serialization metadata; keep the runtime provider independent of compiler tooling.
 
 ## References
 
