@@ -308,7 +308,11 @@ public sealed class DynamoDbDocumentRepositoryIntegrationTests : IAsyncLifetime
 
         var first = await repository.QueryAsync(new DynamoDbQueryRequest("orders", pageSize: 1));
         var token = first.ContinuationToken!;
-        var tampered = token[..^1] + (token[^1] == 'A' ? "B" : "A");
+        var signatureSeparator = token.IndexOf('.', StringComparison.Ordinal);
+        var signatureStart = signatureSeparator + 1;
+        var tampered = token[..signatureStart]
+            + (token[signatureStart] == 'A' ? "B" : "A")
+            + token[(signatureStart + 1)..];
 
         Func<Task> query = () => repository.QueryAsync(new DynamoDbQueryRequest(
             "orders", pageSize: 1, continuationToken: tampered));
