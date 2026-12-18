@@ -1,13 +1,8 @@
-using Amazon.DynamoDBv2.Model;
 using FluentAssertions;
-using Franz.Common.DynamoDB.Documents;
-using Franz.Common.DynamoDB.Exceptions;
 using Franz.Common.DynamoDB.Keys;
 using Franz.Common.DynamoDB.Queries;
-using Franz.Common.DynamoDB.Repositories;
-using Franz.Common.DynamoDB.Tenancy;
 
-namespace Franz.Common.DynamoDB.Tests.Documents;
+namespace Franz.Common.DynamoDB.Tests.Queries;
 
 public sealed class DynamoDbQueryPaginationContractTests
 {
