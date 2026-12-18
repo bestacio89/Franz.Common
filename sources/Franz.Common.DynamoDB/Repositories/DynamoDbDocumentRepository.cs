@@ -4,11 +4,13 @@ using System.Text;
 using System.Text.Json;
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
+using Franz.Common.DynamoDB.Batch;
 using Franz.Common.DynamoDB.Documents;
 using Franz.Common.DynamoDB.Exceptions;
 using Franz.Common.DynamoDB.Keys;
 using Franz.Common.DynamoDB.Queries;
 using Franz.Common.DynamoDB.Tenancy;
+using Franz.Common.DynamoDB.Transactions;
 
 namespace Franz.Common.DynamoDB.Repositories;
 
@@ -308,6 +310,24 @@ public sealed class DynamoDbDocumentRepository<T>
         {
             throw CreateConcurrencyException("delete", exception);
         }
+    }
+
+    /// <summary>Executes one atomic native DynamoDB transaction for the configured table and current tenant.</summary>
+    public Task TransactWriteAsync(
+        DynamoDbTransactionRequest<T> request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        throw new NotImplementedException("DDB-05 transaction execution is not implemented yet.");
+    }
+
+    /// <summary>Executes one explicitly unconditional, non-atomic batch delete request.</summary>
+    public Task<DynamoDbBatchDeleteResult> BatchDeleteAsync(
+        DynamoDbBatchDeleteRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        throw new NotImplementedException("DDB-05 batch delete execution is not implemented yet.");
     }
 
     private string CreateQueryFingerprint(DynamoDbQueryRequest query, string physicalPartitionKey)
