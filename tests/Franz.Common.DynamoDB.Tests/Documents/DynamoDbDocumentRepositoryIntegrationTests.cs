@@ -10,6 +10,7 @@ using Franz.Common.DynamoDB.Exceptions;
 using Franz.Common.DynamoDB.Extensions;
 using Franz.Common.DynamoDB.Keys;
 using Franz.Common.DynamoDB.Repositories;
+using Franz.Common.DynamoDB.Queries;
 using Franz.Common.DynamoDB.Tenancy;
 using Franz.Common.MultiTenancy;
 using Franz.Common.MultiTenancy.Models;
@@ -230,6 +231,198 @@ public sealed class DynamoDbDocumentRepositoryIntegrationTests : IAsyncLifetime
 
         await create.Should().ThrowAsync<ArgumentException>()
             .WithParameterName("sortKey");
+    }
+
+    [Fact]
+    public async Task QueryAsync_ReturnsOrderedPagesAndContinuesFromLastEvaluatedKey()
+    {
+        var repository = CreateQueryRepository(Guid.NewGuid());
+        foreach (var suffix in new[] { "003", "001", "005", "002", "004" })
+        {
+            await repository.CreateAsync("orders", DynamoDbKeyValue.FromString($"ORDER#{suffix}"), new TestDocument(suffix));
+        }
+
+        var query = new DynamoDbQueryRequest(
+            "orders",
+            DynamoDbSortKeyCondition.BeginsWith("ORDER#"),
+            pageSize: 2);
+
+        var first = await repository.QueryAsync(query);
+        var second = await repository.QueryAsync(new DynamoDbQueryRequest(
+            "orders",
+            DynamoDbSortKeyCondition.BeginsWith("ORDER#"),
+            pageSize: 2,
+            continuationToken: first.ContinuationToken));
+        var third = await repository.QueryAsync(new DynamoDbQueryRequest(
+            "orders",
+            DynamoDbSortKeyCondition.BeginsWith("ORDER#"),
+            pageSize: 2,
+            continuationToken: second.ContinuationToken));
+
+        first.Items.Select(item => item.Value.Name).Should().Equal("001", "002");
+        second.Items.Select(item => item.Value.Name).Should().Equal("003", "004");
+        third.Items.Select(item => item.Value.Name).Should().Equal("005");
+        first.ContinuationToken.Should().NotBeNullOrWhiteSpace();
+        second.ContinuationToken.Should().NotBeNullOrWhiteSpace();
+        third.ContinuationToken.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task QueryAsync_PreservesContinuationWhenFilterProducesAnEmptyPage()
+    {
+        var repository = CreateQueryRepository(Guid.NewGuid());
+        await repository.CreateAsync("orders", DynamoDbKeyValue.FromString("ORDER#001"), new TestDocument("other"));
+        await repository.CreateAsync("orders", DynamoDbKeyValue.FromString("ORDER#002"), new TestDocument("other"));
+        await repository.CreateAsync("orders", DynamoDbKeyValue.FromString("ORDER#003"), new TestDocument("target"));
+
+        var first = await repository.QueryAsync(new DynamoDbQueryRequest(
+            "orders",
+            DynamoDbSortKeyCondition.BeginsWith("ORDER#"),
+            pageSize: 2,
+            filterExpression: "#name = :name",
+            expressionAttributeNames: new Dictionary<string, string> { ["#name"] = "name" },
+            expressionAttributeValues: new Dictionary<string, AttributeValue> { [":name"] = new() { S = "target" } }));
+
+        first.Items.Should().BeEmpty();
+        first.ContinuationToken.Should().NotBeNullOrWhiteSpace();
+
+        var second = await repository.QueryAsync(new DynamoDbQueryRequest(
+            "orders",
+            DynamoDbSortKeyCondition.BeginsWith("ORDER#"),
+            pageSize: 2,
+            filterExpression: "#name = :name",
+            expressionAttributeNames: new Dictionary<string, string> { ["#name"] = "name" },
+            expressionAttributeValues: new Dictionary<string, AttributeValue> { [":name"] = new() { S = "target" } },
+            continuationToken: first.ContinuationToken));
+
+        second.Items.Select(item => item.Value.Name).Should().Equal("target");
+        second.ContinuationToken.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task QueryAsync_RejectsTamperedContinuationToken()
+    {
+        var repository = CreateQueryRepository(Guid.NewGuid());
+        await repository.CreateAsync("orders", DynamoDbKeyValue.FromString("ORDER#001"), new TestDocument("one"));
+        await repository.CreateAsync("orders", DynamoDbKeyValue.FromString("ORDER#002"), new TestDocument("two"));
+
+        var first = await repository.QueryAsync(new DynamoDbQueryRequest("orders", pageSize: 1));
+        var token = first.ContinuationToken!;
+        var signatureSeparator = token.IndexOf('.', StringComparison.Ordinal);
+        var signatureStart = signatureSeparator + 1;
+        var tampered = token[..signatureStart]
+            + (token[signatureStart] == 'A' ? "B" : "A")
+            + token[(signatureStart + 1)..];
+
+        Func<Task> query = () => repository.QueryAsync(new DynamoDbQueryRequest(
+            "orders", pageSize: 1, continuationToken: tampered));
+
+        await query.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*token*");
+    }
+
+    [Fact]
+    public async Task QueryAsync_RejectsContinuationTokenForDifferentQueryShape()
+    {
+        var repository = CreateQueryRepository(Guid.NewGuid());
+        await repository.CreateAsync("orders", DynamoDbKeyValue.FromString("ORDER#001"), new TestDocument("one"));
+        await repository.CreateAsync("orders", DynamoDbKeyValue.FromString("ORDER#002"), new TestDocument("two"));
+
+        var first = await repository.QueryAsync(new DynamoDbQueryRequest("orders", pageSize: 1));
+        Func<Task> changedQuery = () => repository.QueryAsync(new DynamoDbQueryRequest(
+            "invoices", pageSize: 1, continuationToken: first.ContinuationToken));
+
+        await changedQuery.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*query shape*");
+    }
+
+    [Fact]
+    public async Task QueryAsync_AcceptsHistoricalSigningKeyAfterHostKeyRotation()
+    {
+        var tenantId = Guid.NewGuid();
+        var initialRepository = CreateQueryRepository(tenantId);
+        await initialRepository.CreateAsync("orders", DynamoDbKeyValue.FromString("ORDER#001"), new TestDocument("one"));
+        await initialRepository.CreateAsync("orders", DynamoDbKeyValue.FromString("ORDER#002"), new TestDocument("two"));
+
+        var firstPage = await initialRepository.QueryAsync(new DynamoDbQueryRequest("orders", pageSize: 1));
+        var rotatedKeyProvider = new TestContinuationTokenKeyProvider(
+            "integration-key-v2",
+            new Dictionary<string, byte[]>(StringComparer.Ordinal)
+            {
+                ["integration-key-v1"] = TestContinuationTokenKeyProvider.VersionOneKey,
+                ["integration-key-v2"] = Enumerable.Range(33, 32).Select(value => (byte)value).ToArray()
+            });
+        var rotatedRepository = new DynamoDbDocumentRepository<TestDocument>(
+            _client,
+            new DynamoDbTenantKeyResolver(CreateAccessor(tenantId)),
+            new DynamoDbTableDefinition(TableName, "pk", "sk"),
+            new TestDocumentSerializer(),
+            rotatedKeyProvider);
+
+        var secondPage = await rotatedRepository.QueryAsync(new DynamoDbQueryRequest(
+            "orders", pageSize: 1, continuationToken: firstPage.ContinuationToken));
+
+        secondPage.Items.Select(item => item.Value.Name).Should().Equal("two");
+        secondPage.ContinuationToken.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task QueryAsync_IsolatesTenantPartitionAndSupportsSortKeyComparisons()
+    {
+        var tenantOne = CreateQueryRepository(Guid.NewGuid());
+        var tenantTwo = CreateQueryRepository(Guid.NewGuid());
+        foreach (var suffix in new[] { "001", "002", "003" })
+            await tenantOne.CreateAsync("orders", DynamoDbKeyValue.FromString($"ORDER#{suffix}"), new TestDocument(suffix));
+        await tenantTwo.CreateAsync("orders", DynamoDbKeyValue.FromString("ORDER#002"), new TestDocument("other-tenant"));
+
+        var result = await tenantOne.QueryAsync(new DynamoDbQueryRequest(
+            "orders",
+            DynamoDbSortKeyCondition.GreaterThan(DynamoDbKeyValue.FromString("ORDER#001"))));
+
+        result.Items.Select(item => item.Value.Name).Should().Equal("002", "003");
+        result.Items.Should().OnlyContain(item => item.Key.PartitionKey.StartsWith("TENANT#", StringComparison.Ordinal));
+    }
+
+    private DynamoDbDocumentRepository<TestDocument> CreateQueryRepository(Guid tenantId)
+        => new(
+            _client,
+            new DynamoDbTenantKeyResolver(CreateAccessor(tenantId)),
+            new DynamoDbTableDefinition(TableName, "pk", "sk"),
+            new TestDocumentSerializer(),
+            new TestContinuationTokenKeyProvider());
+
+    private sealed class TestContinuationTokenKeyProvider : IDynamoDbContinuationTokenKeyProvider
+    {
+        public static readonly byte[] VersionOneKey = Enumerable.Range(1, 32).Select(value => (byte)value).ToArray();
+        private readonly IReadOnlyDictionary<string, byte[]> _keys;
+
+        public TestContinuationTokenKeyProvider()
+            : this("integration-key-v1", new Dictionary<string, byte[]>(StringComparer.Ordinal)
+            {
+                ["integration-key-v1"] = VersionOneKey
+            })
+        {
+        }
+
+        public TestContinuationTokenKeyProvider(
+            string currentKeyId,
+            IReadOnlyDictionary<string, byte[]> keys)
+        {
+            CurrentKeyId = currentKeyId;
+            _keys = keys;
+        }
+
+        public string CurrentKeyId { get; }
+
+        public ValueTask<ReadOnlyMemory<byte>> GetKeyAsync(
+            string keyId,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!_keys.TryGetValue(keyId, out var key))
+                throw new KeyNotFoundException($"Unknown test key '{keyId}'.");
+            return ValueTask.FromResult<ReadOnlyMemory<byte>>(key);
+        }
     }
 
     private DynamoDbDocumentRepository<TestDocument> CreateRepository(

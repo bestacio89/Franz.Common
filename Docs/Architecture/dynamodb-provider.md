@@ -2,7 +2,7 @@
 
 ## Status
 
-DDB-01 establishes the provider package boundary, AWS SDK client registration and a repeatable ExtendDB integration fixture. DDB-02 adds typed primary-key values and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. Query/pagination, transactions, batch operations and generated mapping remain out of scope.
+DDB-01 establishes the provider package boundary, AWS SDK client registration and a repeatable ExtendDB integration fixture. DDB-02 adds typed primary-key values and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. DDB-04 adds tenant-scoped base-table Query and authenticated pagination. Secondary-index querying, transactions, batch operations and generated mapping remain out of scope.
 
 The provider is greenfield. Its design must preserve DynamoDB-native semantics rather than emulate relational EF Core behavior.
 
@@ -85,6 +85,22 @@ The repository exposes four point operations:
 - `DeleteAsync` deletes only when the stored version equals the caller's expected version.
 
 Conditional replace/delete failures become `DynamoDbConcurrencyException`. DynamoDB does not establish from that failure alone whether the item is missing or its version is stale, so the provider deliberately does not perform a racy follow-up read or claim to distinguish those cases. Unrelated AWS service exceptions are allowed to propagate. All SDK operations propagate the supplied cancellation token. No operation uses Scan or table provisioning.
+
+### Native query and authenticated pagination (DDB-04)
+
+`DynamoDbDocumentRepository<T>.QueryAsync` executes one native DynamoDB `QueryAsync` request against the configured base table. The caller supplies an application logical partition key; the repository resolves the physical tenant partition from the active execution context. The API does not accept a physical partition key, index name or arbitrary key-condition expression.
+
+`DynamoDbQueryRequest` supports a required logical partition key, optional typed sort-key condition, bounded page size (1–1000), sort direction, base-table consistency preference, optional filter expression and its expression-name/value maps, and an optional opaque continuation token. Sort-key conditions are limited to equality, less-than, less-than-or-equal, greater-than, greater-than-or-equal, BETWEEN and begins_with. Range bounds must use the same DynamoDB scalar type; begins_with is string-only.
+
+The repository constructs the partition equality expression and optional sort-key expression using provider-generated aliases and values. Filter expressions are evaluated by DynamoDB after key selection and do not reduce the read capacity consumed. Filter aliases and values are supplied separately and cannot override provider-reserved placeholders. No Scan fallback exists.
+
+Each call returns one `DynamoDbQueryPage<T>` containing documents, resolved keys, persisted versions and an optional continuation token. The repository does not automatically fetch subsequent pages. It preserves `LastEvaluatedKey` even when DynamoDB returns an empty filtered page; an empty `Items` collection is not treated as end-of-query when continuation state exists. Query results preserve DynamoDB sort-key ordering and honor `ScanIndexForward`.
+
+Continuation tokens are versioned, opaque payloads authenticated with HMAC-SHA256. They contain the scalar `LastEvaluatedKey`, key identifier and a fingerprint of the table, tenant-resolved physical partition, key condition, filter expression and maps, page size, sort direction and consistency. Signature validation uses constant-time comparison. Malformed, unsupported, tampered or query-mismatched tokens fail before a DynamoDB request.
+
+The host must register an `IDynamoDbContinuationTokenKeyProvider` and supply stable HMAC key material of at least 256 bits. `CurrentKeyId` identifies the key used to issue new tokens; `GetKeyAsync` must resolve both the current key and retained historical keys until tokens issued with them have expired. Keep key material in the host's secret-management system, share it across application instances, and rotate it deliberately. The provider does not generate, persist or distribute secrets. Losing a historical key invalidates tokens signed with it; this is a pagination continuity failure, not a data consistency failure.
+
+DDB-04 intentionally supports only the base table. GSI/LSI query support is deferred until the framework has a tenant-safe secondary-index key contract and write path. Strongly consistent reads are valid for the base table; secondary-index consistency rules are therefore not part of this checkpoint.
 
 ## Test-driven checkpoint sequence
 
