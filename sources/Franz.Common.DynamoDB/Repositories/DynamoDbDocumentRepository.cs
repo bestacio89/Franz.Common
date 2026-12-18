@@ -1,9 +1,13 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
 using Franz.Common.DynamoDB.Documents;
 using Franz.Common.DynamoDB.Exceptions;
 using Franz.Common.DynamoDB.Keys;
+using Franz.Common.DynamoDB.Queries;
 using Franz.Common.DynamoDB.Tenancy;
 
 namespace Franz.Common.DynamoDB.Repositories;
@@ -15,6 +19,7 @@ public sealed class DynamoDbDocumentRepository<T>
     private readonly DynamoDbTenantKeyResolver _keyResolver;
     private readonly DynamoDbTableDefinition _table;
     private readonly IDynamoDbDocumentSerializer<T> _serializer;
+    private readonly DynamoDbContinuationTokenProtector? _continuationTokenProtector;
 
     public DynamoDbDocumentRepository(
         IAmazonDynamoDB client,
@@ -31,6 +36,128 @@ public sealed class DynamoDbDocumentRepository<T>
         _keyResolver = keyResolver;
         _table = table;
         _serializer = serializer;
+    }
+
+    /// <summary>Creates a document repository with authenticated query pagination enabled.</summary>
+    public DynamoDbDocumentRepository(
+        IAmazonDynamoDB client,
+        DynamoDbTenantKeyResolver keyResolver,
+        DynamoDbTableDefinition table,
+        IDynamoDbDocumentSerializer<T> serializer,
+        IDynamoDbContinuationTokenKeyProvider continuationTokenKeyProvider)
+        : this(client, keyResolver, table, serializer)
+    {
+        ArgumentNullException.ThrowIfNull(continuationTokenKeyProvider);
+        _continuationTokenProtector = new DynamoDbContinuationTokenProtector(continuationTokenKeyProvider);
+    }
+
+    /// <summary>Executes one tenant-scoped base-table Query page.</summary>
+    public async Task<DynamoDbQueryPage<T>> QueryAsync(
+        DynamoDbQueryRequest query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (_continuationTokenProtector is null)
+            throw new InvalidOperationException("Query pagination requires an IDynamoDbContinuationTokenKeyProvider. Use the repository constructor that accepts a continuation-token key provider.");
+
+        if (query.SortKeyCondition is not null && _table.SortKeyAttributeName is null)
+            throw new ArgumentException("A sort-key condition cannot be used with a table that has no sort key.", nameof(query));
+
+        var resolvedKey = _keyResolver.Resolve(query.LogicalPartitionKey);
+        var fingerprint = CreateQueryFingerprint(query, resolvedKey.PartitionKey);
+        IReadOnlyDictionary<string, AttributeValue>? exclusiveStartKey = null;
+        if (query.ContinuationToken is not null)
+        {
+            exclusiveStartKey = await _continuationTokenProtector.UnprotectAsync(
+                query.ContinuationToken, fingerprint, cancellationToken).ConfigureAwait(false);
+        }
+
+        var names = new Dictionary<string, string>(query.ExpressionAttributeNames, StringComparer.Ordinal)
+        {
+            ["#__franz_pk"] = _table.PartitionKeyAttributeName
+        };
+        var values = query.ExpressionAttributeValues.ToDictionary(
+            pair => pair.Key,
+            pair => CloneAttributeValue(pair.Value),
+            StringComparer.Ordinal);
+        values[":__franz_pk"] = new AttributeValue { S = resolvedKey.PartitionKey };
+        var keyCondition = new StringBuilder("#__franz_pk = :__franz_pk");
+
+        if (query.SortKeyCondition is not null)
+        {
+            names["#__franz_sk"] = _table.SortKeyAttributeName!;
+            var condition = query.SortKeyCondition;
+            var lowerValue = ToAttributeValue(condition.LowerBound);
+            values[":__franz_sk_lower"] = lowerValue;
+            keyCondition.Append(" AND ");
+            keyCondition.Append(condition.Operator switch
+            {
+                DynamoDbSortKeyOperator.Equal => "#__franz_sk = :__franz_sk_lower",
+                DynamoDbSortKeyOperator.LessThan => "#__franz_sk < :__franz_sk_lower",
+                DynamoDbSortKeyOperator.LessThanOrEqual => "#__franz_sk <= :__franz_sk_lower",
+                DynamoDbSortKeyOperator.GreaterThan => "#__franz_sk > :__franz_sk_lower",
+                DynamoDbSortKeyOperator.GreaterThanOrEqual => "#__franz_sk >= :__franz_sk_lower",
+                DynamoDbSortKeyOperator.Between => "#__franz_sk BETWEEN :__franz_sk_lower AND :__franz_sk_upper",
+                DynamoDbSortKeyOperator.BeginsWith => "begins_with(#__franz_sk, :__franz_sk_lower)",
+                _ => throw new ArgumentOutOfRangeException(nameof(query), condition.Operator, "Unsupported DynamoDB sort-key operator.")
+            });
+
+            if (condition.UpperBound is not null)
+                values[":__franz_sk_upper"] = ToAttributeValue(condition.UpperBound);
+        }
+
+        if (query.ExpressionAttributeNames.ContainsKey("#__franz_pk")
+            || query.ExpressionAttributeNames.ContainsKey("#__franz_sk")
+            || query.ExpressionAttributeValues.ContainsKey(":__franz_pk")
+            || query.ExpressionAttributeValues.ContainsKey(":__franz_sk_lower")
+            || query.ExpressionAttributeValues.ContainsKey(":__franz_sk_upper"))
+        {
+            throw new ArgumentException("Filter expression aliases cannot use reserved provider-generated placeholders.", nameof(query));
+        }
+
+        var request = new QueryRequest
+        {
+            TableName = _table.TableName,
+            KeyConditionExpression = keyCondition.ToString(),
+            FilterExpression = query.FilterExpression,
+            ExpressionAttributeNames = names,
+            ExpressionAttributeValues = values,
+            ExclusiveStartKey = exclusiveStartKey is null
+                ? null
+                : exclusiveStartKey.ToDictionary(pair => pair.Key, pair => CloneAttributeValue(pair.Value), StringComparer.Ordinal),
+            Limit = query.PageSize,
+            ScanIndexForward = query.ScanIndexForward,
+            ConsistentRead = query.ConsistentRead
+        };
+
+        var response = await _client.QueryAsync(request, cancellationToken).ConfigureAwait(false);
+        var documents = new List<DynamoDbDocument<T>>(response.Items.Count);
+        foreach (var item in response.Items)
+        {
+            var version = ReadVersion(item);
+            var documentAttributes = new Dictionary<string, AttributeValue>(item, StringComparer.Ordinal);
+            documentAttributes.Remove(_table.PartitionKeyAttributeName);
+            DynamoDbKeyValue? sortKey = null;
+            if (_table.SortKeyAttributeName is not null
+                && documentAttributes.Remove(_table.SortKeyAttributeName, out var sortKeyAttribute))
+            {
+                sortKey = FromAttributeValue(sortKeyAttribute);
+            }
+
+            documentAttributes.Remove(_table.VersionAttributeName);
+            var value = _serializer.Deserialize(documentAttributes)
+                ?? throw new InvalidOperationException("The DynamoDB document serializer returned null for a queried item.");
+            documents.Add(new DynamoDbDocument<T>(value, new DynamoDbItemKey(resolvedKey.PartitionKey, sortKey), version));
+        }
+
+        string? continuationToken = null;
+        if (response.LastEvaluatedKey is { Count: > 0 })
+        {
+            continuationToken = await _continuationTokenProtector.ProtectAsync(
+                response.LastEvaluatedKey, fingerprint, cancellationToken).ConfigureAwait(false);
+        }
+
+        return new DynamoDbQueryPage<T>(documents, continuationToken);
     }
 
     /// <summary>Creates a document only when the complete primary key is not already present.</summary>
@@ -173,6 +300,97 @@ public sealed class DynamoDbDocumentRepository<T>
         {
             throw CreateConcurrencyException("delete", exception);
         }
+    }
+
+    private string CreateQueryFingerprint(DynamoDbQueryRequest query, string physicalPartitionKey)
+    {
+        var builder = new StringBuilder();
+        AppendFingerprintPart(builder, _table.TableName);
+        AppendFingerprintPart(builder, _table.PartitionKeyAttributeName);
+        AppendFingerprintPart(builder, _table.SortKeyAttributeName ?? string.Empty);
+        AppendFingerprintPart(builder, physicalPartitionKey);
+        AppendFingerprintPart(builder, query.PageSize.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(builder, query.ScanIndexForward ? "1" : "0");
+        AppendFingerprintPart(builder, query.ConsistentRead ? "1" : "0");
+        AppendFingerprintPart(builder, query.FilterExpression ?? string.Empty);
+
+        if (query.SortKeyCondition is not null)
+        {
+            AppendFingerprintPart(builder, query.SortKeyCondition.Operator.ToString());
+            AppendFingerprintPart(builder, FingerprintKeyValue(query.SortKeyCondition.LowerBound));
+            AppendFingerprintPart(builder, query.SortKeyCondition.UpperBound is null
+                ? string.Empty
+                : FingerprintKeyValue(query.SortKeyCondition.UpperBound));
+        }
+
+        foreach (var pair in query.ExpressionAttributeNames.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            AppendFingerprintPart(builder, pair.Key);
+            AppendFingerprintPart(builder, pair.Value);
+        }
+
+        foreach (var pair in query.ExpressionAttributeValues.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            AppendFingerprintPart(builder, pair.Key);
+            AppendFingerprintPart(builder, FingerprintAttributeValue(pair.Value));
+        }
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+    }
+
+    private static void AppendFingerprintPart(StringBuilder builder, string value)
+    {
+        builder.Append(value.Length.ToString(CultureInfo.InvariantCulture));
+        builder.Append(':');
+        builder.Append(value);
+        builder.Append(';');
+    }
+
+    private static string FingerprintKeyValue(DynamoDbKeyValue value)
+        => value.Kind switch
+        {
+            DynamoDbKeyValueKind.String => $"S:{value.StringValue}",
+            DynamoDbKeyValueKind.Number => $"N:{value.NumberValue}",
+            DynamoDbKeyValueKind.Binary => $"B:{Convert.ToBase64String(value.GetBinaryValue())}",
+            _ => throw new ArgumentOutOfRangeException(nameof(value), value.Kind, "Unsupported DynamoDB key value kind.")
+        };
+
+    private static string FingerprintAttributeValue(AttributeValue value)
+    {
+        if (value.S is not null) return $"S:{value.S}";
+        if (value.N is not null) return $"N:{value.N}";
+        if (value.B is not null) return $"B:{Convert.ToBase64String(value.B.ToArray())}";
+        if (value.BOOL.HasValue) return $"BOOL:{value.BOOL.Value}";
+        if (value.NULL.HasValue) return $"NULL:{value.NULL.Value}";
+        if (value.SS is not null) return $"SS:{string.Join("|", value.SS.Order(StringComparer.Ordinal))}";
+        if (value.NS is not null) return $"NS:{string.Join("|", value.NS.Order(StringComparer.Ordinal))}";
+        if (value.BS is not null) return $"BS:{string.Join("|", value.BS.Select(stream => Convert.ToBase64String(stream.ToArray())).Order(StringComparer.Ordinal))}";
+        if (value.L is not null) return $"L:[{string.Join("|", value.L.Select(FingerprintAttributeValue))}]";
+        if (value.M is not null) return $"M:{{{string.Join("|", value.M.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={FingerprintAttributeValue(pair.Value)}"))}}}";
+        throw new ArgumentException("A filter expression contains an empty or unsupported DynamoDB AttributeValue.", nameof(value));
+    }
+
+    private static AttributeValue CloneAttributeValue(AttributeValue value)
+        => new()
+        {
+            S = value.S,
+            N = value.N,
+            B = value.B is null ? null : new MemoryStream(value.B.ToArray(), writable: false),
+            BOOL = value.BOOL,
+            NULL = value.NULL,
+            SS = value.SS is null ? null : [.. value.SS],
+            NS = value.NS is null ? null : [.. value.NS],
+            BS = value.BS is null ? null : value.BS.Select(stream => new MemoryStream(stream.ToArray(), writable: false)).ToList(),
+            L = value.L is null ? null : value.L.Select(CloneAttributeValue).ToList(),
+            M = value.M is null ? null : value.M.ToDictionary(pair => pair.Key, pair => CloneAttributeValue(pair.Value), StringComparer.Ordinal)
+        };
+
+    private static DynamoDbKeyValue FromAttributeValue(AttributeValue value)
+    {
+        if (value.S is not null) return DynamoDbKeyValue.FromString(value.S);
+        if (value.N is not null) return DynamoDbKeyValue.FromNumber(value.N);
+        if (value.B is not null) return DynamoDbKeyValue.FromBinary(value.B.ToArray());
+        throw new InvalidOperationException("The DynamoDB query returned an unsupported primary sort-key scalar.");
     }
 
     private DynamoDbItemKey ResolveKey(string logicalPartitionKey, DynamoDbKeyValue? sortKey)
