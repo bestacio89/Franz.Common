@@ -8,7 +8,7 @@ Franz.Common.DynamoDB provides the AWS SDK V4 low-level DynamoDB client and stan
 
 ## Current capability boundary
 
-DDB-01 provides AWS SDK V4 client registration. DDB-02 adds a typed DynamoDB primary-key model and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. Query/pagination, transactions, batch operations, table provisioning and generated mapping remain out of scope.
+DDB-01 provides AWS SDK V4 client registration. DDB-02 adds a typed DynamoDB primary-key model and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. DDB-04 adds tenant-scoped base-table Query and authenticated pagination. Secondary-index queries, transactions, batch operations, table provisioning and generated mapping remain out of scope.
 
 The package uses the AWS SDK low-level **IAmazonDynamoDB** client. It does not depend on Entity Framework Core, MongoDB, Azure Cosmos DB or Franz messaging packages.
 
@@ -115,3 +115,41 @@ Repository methods accept an application logical partition key and optional type
 - Conditional replace/delete failures raise `DynamoDbConcurrencyException`. The provider does not claim to distinguish missing items from stale versions when DynamoDB's conditional failure does not provide that distinction.
 
 The provider reserves `__franz_version` and the configured primary-key attribute names. Serializers must not emit those attributes. Table creation, query/pagination, partial updates, transactions, batch operations and source-generated mapping belong to later checkpoints. The serializer contract is explicit and application-owned; no runtime reflection mapping is performed by the provider.
+## Native query and pagination (DDB-04)
+
+Use a typed sort-key condition and a host-provided continuation-token key provider to query one tenant-scoped base-table partition:
+
+```csharp
+var repository = new DynamoDbDocumentRepository<OrderDocument>(
+    dynamoDbClient,
+    tenantKeyResolver,
+    tableDefinition,
+    orderSerializer,
+    continuationTokenKeyProvider);
+
+var page = await repository.QueryAsync(new DynamoDbQueryRequest(
+    logicalPartitionKey: "orders",
+    sortKeyCondition: DynamoDbSortKeyCondition.BeginsWith("ORDER#"),
+    pageSize: 100,
+    scanIndexForward: true),
+    cancellationToken);
+
+if (page.ContinuationToken is not null)
+{
+    var nextPage = await repository.QueryAsync(new DynamoDbQueryRequest(
+        logicalPartitionKey: "orders",
+        sortKeyCondition: DynamoDbSortKeyCondition.BeginsWith("ORDER#"),
+        pageSize: 100,
+        scanIndexForward: true,
+        continuationToken: page.ContinuationToken),
+        cancellationToken);
+}
+```
+
+Supported sort-key operators are equality, less-than, less-than-or-equal, greater-than, greater-than-or-equal, BETWEEN and string begins_with. Query page size is bounded from 1 to 1000. Optional filter expressions use separate expression-name and expression-value maps; filters are post-query and do not replace partition/sort-key conditions.
+
+`QueryAsync` performs exactly one DynamoDB Query operation. An empty page may still carry a continuation token when a filter removes all evaluated items. Continue until the token is null; do not stop based only on an empty `Items` collection.
+
+Continuation tokens are authenticated with HMAC-SHA256 and bound to the tenant-resolved partition and query shape. The host must implement `IDynamoDbContinuationTokenKeyProvider` using stable key material of at least 32 bytes, shared across instances. Retain historical keys while tokens signed with them may still be presented. Store keys in the host's secret manager; never hard-code them. Tampered, malformed or query-mismatched tokens are rejected.
+
+DDB-04 deliberately supports the configured base table only. Secondary-index querying is deferred until tenant-safe index key and write contracts are established. Query does not use Scan as a fallback.
