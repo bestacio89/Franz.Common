@@ -182,7 +182,7 @@ public sealed class DynamoDbTransactionAndBatchContractTests
         var (repository, client, _) = CreateRepository(Guid.NewGuid());
         using var cancellation = new CancellationTokenSource();
         client.TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), cancellation.Token)
-            .Returns(Task.CompletedTask);
+            .Returns(Task.FromResult(new TransactWriteItemsResponse()));
 
         await repository.TransactWriteAsync(new DynamoDbTransactionRequest<TestDocument>(
         [
