@@ -440,6 +440,7 @@ def documentation_noop_plan(
         "schemaVersion": 1,
         "mode": "no-op",
         "executionMode": "none",
+        "runBuild": False,
         "fallbackReasons": [],
         "changedFiles": normalized_files,
         "changedCentralPackages": [],
@@ -739,6 +740,7 @@ def resolve_impact(
         "schemaVersion": 1,
         "mode": mode,
         "executionMode": "full" if mode == "full-fallback" else "selective",
+        "runBuild": any(project.startswith("sources/") for project in selected_projects),
         "fallbackReasons": sorted(set(fallback_reasons)),
         "changedFiles": normalized_files,
         "changedCentralPackages": sorted(central_package_ids or []),
@@ -775,6 +777,7 @@ def write_github_outputs(path: Path, plan: dict[str, Any], manifest: dict[str, A
     lines = [
         f"mode={plan['mode']}",
         f"execution_mode={plan['executionMode']}",
+        f"run_build={str(plan.get('runBuild', False)).lower()}",
     ]
     for suite_name in sorted(manifest["suites"]):
         output_name = suite_name.replace("-", "_")

@@ -27,6 +27,7 @@ jobs:
     name: Resolve impact and publish execution plan
     outputs:
       execution_mode: ${{ steps.docs.outputs.documentation_only == 'true' && steps.docs.outputs.execution_mode || steps.resolve.outputs.execution_mode }}
+      run_build: ${{ steps.docs.outputs.documentation_only == 'true' && steps.docs.outputs.run_build || steps.resolve.outputs.run_build }}
       run_database: ${{ steps.docs.outputs.documentation_only == 'true' && steps.docs.outputs.run_database || steps.resolve.outputs.run_database }}
       run_messaging: ${{ steps.docs.outputs.documentation_only == 'true' && steps.docs.outputs.run_messaging || steps.resolve.outputs.run_messaging }}
       run_core: ${{ steps.docs.outputs.documentation_only == 'true' && steps.docs.outputs.run_core || steps.resolve.outputs.run_core }}
@@ -129,6 +130,7 @@ jobs:
       always() &&
       needs.impact-plan.result == 'success' &&
       (needs.impact-plan.outputs.execution_mode == 'full' ||
+       needs.impact-plan.outputs.run_build == 'true' ||
        needs.impact-plan.outputs.run_quality == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45

@@ -15,6 +15,15 @@ This file records the framework's published release history and current unreleas
 
 ## v3.0.2 — HTTP, logging and mediator hardening (in development; not published)
 
+### DynamoDB provider foundation (DDB-01; in development)
+
+- Establish the dedicated `Franz.Common.DynamoDB` package boundary using AWS SDK for .NET V4 and the low-level `IAmazonDynamoDB` client.
+- Register the AWS client through the SDK's standard configuration and dependency-injection integration, preserving its singleton lifetime.
+- Add a Testcontainers integration fixture backed by the digest-pinned ExtendDB development image and verify signed SDK connectivity with `ListTables`.
+- Register the provider and test project in the solution and database suite manifest.
+- Document provider boundaries, local testing limitations, future native DynamoDB semantics, tenant isolation design constraints, AOT qualification boundaries and the test-driven checkpoint sequence.
+- This foundation does not yet provide document repositories, key modelling, transactions, batch operations, query abstractions or an AWS-managed-service conformance claim.
+
 ### HTTP API versioning and content negotiation
 
 - Configure the standard HTTP documentation/bootstrap path to use `UrlSegmentApiVersionReader` exclusively. API versions are carried in routes such as `/api/v1/orders`.
