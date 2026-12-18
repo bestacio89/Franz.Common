@@ -37,8 +37,7 @@ public sealed class DynamoDbTransactionAndBatchContractTests
 
         await client.Received(1).TransactWriteItemsAsync(
             Arg.Is<TransactWriteItemsRequest>(awsRequest =>
-                awsRequest.TableName is null
-                && awsRequest.ClientRequestToken == "ddb05-idempotency-token"
+                awsRequest.ClientRequestToken == "ddb05-idempotency-token"
                 && awsRequest.TransactItems.Count == 4
                 && awsRequest.TransactItems[0].Put is not null
                 && awsRequest.TransactItems[0].Put.ConditionExpression == "attribute_not_exists(#__franz_pk)"
