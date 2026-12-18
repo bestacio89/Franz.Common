@@ -82,9 +82,6 @@ internal sealed class DynamoDbContinuationTokenProtector
             throw new ArgumentException("The DynamoDB continuation token payload is invalid or unsupported.", nameof(token));
         }
 
-        if (!string.Equals(payload.QueryFingerprint, expectedQueryFingerprint, StringComparison.Ordinal))
-            throw new ArgumentException("The DynamoDB continuation token does not belong to this query shape.", nameof(token));
-
         var key = await _keyProvider.GetKeyAsync(payload.KeyId, cancellationToken).ConfigureAwait(false);
         ValidateKey(key.Span);
         var expectedSignature = HMACSHA256.HashData(key.Span, payloadBytes);
@@ -93,6 +90,9 @@ internal sealed class DynamoDbContinuationTokenProtector
         {
             throw new ArgumentException("The DynamoDB continuation token signature is invalid.", nameof(token));
         }
+
+        if (!string.Equals(payload.QueryFingerprint, expectedQueryFingerprint, StringComparison.Ordinal))
+            throw new ArgumentException("The DynamoDB continuation token does not belong to this query shape.", nameof(token));
 
         return payload.LastEvaluatedKey.ToDictionary(
             pair => pair.Key,
