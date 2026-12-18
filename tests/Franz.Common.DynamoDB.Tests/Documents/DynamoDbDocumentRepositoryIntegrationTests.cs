@@ -337,6 +337,36 @@ public sealed class DynamoDbDocumentRepositoryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task QueryAsync_AcceptsHistoricalSigningKeyAfterHostKeyRotation()
+    {
+        var tenantId = Guid.NewGuid();
+        var initialRepository = CreateQueryRepository(tenantId);
+        await initialRepository.CreateAsync("orders", DynamoDbKeyValue.FromString("ORDER#001"), new TestDocument("one"));
+        await initialRepository.CreateAsync("orders", DynamoDbKeyValue.FromString("ORDER#002"), new TestDocument("two"));
+
+        var firstPage = await initialRepository.QueryAsync(new DynamoDbQueryRequest("orders", pageSize: 1));
+        var rotatedKeyProvider = new TestContinuationTokenKeyProvider(
+            "integration-key-v2",
+            new Dictionary<string, byte[]>(StringComparer.Ordinal)
+            {
+                ["integration-key-v1"] = TestContinuationTokenKeyProvider.VersionOneKey,
+                ["integration-key-v2"] = Enumerable.Range(33, 32).Select(value => (byte)value).ToArray()
+            });
+        var rotatedRepository = new DynamoDbDocumentRepository<TestDocument>(
+            _client,
+            new DynamoDbTenantKeyResolver(CreateAccessor(tenantId)),
+            new DynamoDbTableDefinition(TableName, "pk", "sk"),
+            new TestDocumentSerializer(),
+            rotatedKeyProvider);
+
+        var secondPage = await rotatedRepository.QueryAsync(new DynamoDbQueryRequest(
+            "orders", pageSize: 1, continuationToken: firstPage.ContinuationToken));
+
+        secondPage.Items.Select(item => item.Value.Name).Should().Equal("two");
+        secondPage.ContinuationToken.Should().BeNull();
+    }
+
+    [Fact]
     public async Task QueryAsync_IsolatesTenantPartitionAndSupportsSortKeyComparisons()
     {
         var tenantOne = CreateQueryRepository(Guid.NewGuid());
@@ -363,18 +393,35 @@ public sealed class DynamoDbDocumentRepositoryIntegrationTests : IAsyncLifetime
 
     private sealed class TestContinuationTokenKeyProvider : IDynamoDbContinuationTokenKeyProvider
     {
-        private static readonly byte[] Key = Enumerable.Range(1, 32).Select(value => (byte)value).ToArray();
+        public static readonly byte[] VersionOneKey = Enumerable.Range(1, 32).Select(value => (byte)value).ToArray();
+        private readonly IReadOnlyDictionary<string, byte[]> _keys;
 
-        public string CurrentKeyId => "integration-key-v1";
+        public TestContinuationTokenKeyProvider()
+            : this("integration-key-v1", new Dictionary<string, byte[]>(StringComparer.Ordinal)
+            {
+                ["integration-key-v1"] = VersionOneKey
+            })
+        {
+        }
+
+        public TestContinuationTokenKeyProvider(
+            string currentKeyId,
+            IReadOnlyDictionary<string, byte[]> keys)
+        {
+            CurrentKeyId = currentKeyId;
+            _keys = keys;
+        }
+
+        public string CurrentKeyId { get; }
 
         public ValueTask<ReadOnlyMemory<byte>> GetKeyAsync(
             string keyId,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!string.Equals(keyId, CurrentKeyId, StringComparison.Ordinal))
+            if (!_keys.TryGetValue(keyId, out var key))
                 throw new KeyNotFoundException($"Unknown test key '{keyId}'.");
-            return ValueTask.FromResult<ReadOnlyMemory<byte>>(Key);
+            return ValueTask.FromResult<ReadOnlyMemory<byte>>(key);
         }
     }
 
