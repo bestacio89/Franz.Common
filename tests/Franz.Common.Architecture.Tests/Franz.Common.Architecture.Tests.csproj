@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../sources/Franz.Common.DynamoDB/Franz.Common.DynamoDB.csproj" />
     <ProjectReference Include="../../sources/Franz.Common/Franz.Common.csproj" />
     <ProjectReference Include="../../sources/Franz.Common.Annotations/Franz.Common.Annotations.csproj" />
     <ProjectReference Include="../../sources/Franz.Common.Business/Franz.Common.Business.csproj" />
