@@ -135,13 +135,20 @@ public sealed class DynamoDbDocumentRepository<T>
         var documents = new List<DynamoDbDocument<T>>(responseItems.Count);
         foreach (var item in responseItems)
         {
+            if (!item.TryGetValue(_table.PartitionKeyAttributeName, out var partitionKeyAttribute)
+                || !string.Equals(partitionKeyAttribute.S, resolvedKey.PartitionKey, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The DynamoDB Query response contained an item outside the resolved tenant partition.");
+            }
+
             var version = ReadVersion(item);
             var documentAttributes = new Dictionary<string, AttributeValue>(item, StringComparer.Ordinal);
             documentAttributes.Remove(_table.PartitionKeyAttributeName);
             DynamoDbKeyValue? sortKey = null;
-            if (_table.SortKeyAttributeName is not null
-                && documentAttributes.Remove(_table.SortKeyAttributeName, out var sortKeyAttribute))
+            if (_table.SortKeyAttributeName is not null)
             {
+                if (!documentAttributes.Remove(_table.SortKeyAttributeName, out var sortKeyAttribute))
+                    throw new InvalidOperationException("The DynamoDB Query response omitted the configured table sort-key attribute.");
                 sortKey = FromAttributeValue(sortKeyAttribute);
             }
 
