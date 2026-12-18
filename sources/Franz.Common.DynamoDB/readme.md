@@ -150,6 +150,6 @@ Supported sort-key operators are equality, less-than, less-than-or-equal, greate
 
 `QueryAsync` performs exactly one DynamoDB Query operation. An empty page may still carry a continuation token when a filter removes all evaluated items. Continue until the token is null; do not stop based only on an empty `Items` collection.
 
-Continuation tokens are authenticated with HMAC-SHA256 and bound to the tenant-resolved partition and query shape. The host must implement `IDynamoDbContinuationTokenKeyProvider` using stable key material of at least 32 bytes, shared across instances. Retain historical keys while tokens signed with them may still be presented. Store keys in the host's secret manager; never hard-code them. Tampered, malformed or query-mismatched tokens are rejected.
+Continuation tokens are authenticated with HMAC-SHA256 and bound to the tenant-resolved partition and query shape. The host must implement `IDynamoDbContinuationTokenKeyProvider` using stable key material of at least 32 bytes, shared across instances. DDB-04 tokens do not currently expire, so retain historical keys indefinitely unless the application intentionally revokes outstanding tokens by removing the old key. Store keys in the host's secret manager; never hard-code them. Tampered, malformed or query-mismatched tokens are rejected.
 
 DDB-04 deliberately supports the configured base table only. Secondary-index querying is deferred until tenant-safe index key and write contracts are established. Query does not use Scan as a fallback.
