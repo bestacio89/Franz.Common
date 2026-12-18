@@ -2,7 +2,7 @@
 
 ## Status
 
-DDB-01 establishes the provider package boundary, AWS SDK client registration and a repeatable ExtendDB integration fixture. It does not yet provide document persistence abstractions.
+DDB-01 establishes the provider package boundary, AWS SDK client registration and a repeatable ExtendDB integration fixture. DDB-02 adds typed primary-key values and tenant-aware partition-key resolution. Document persistence, queries, transactions, batch operations and mapping remain out of scope.
 
 The provider is greenfield. Its design must preserve DynamoDB-native semantics rather than emulate relational EF Core behavior.
 
@@ -12,7 +12,7 @@ The provider is greenfield. Its design must preserve DynamoDB-native semantics r
 |---|---|
 | DynamoDB SDK client and AWS configuration | Franz.Common.DynamoDB |
 | Tenant execution context | Franz.Common.MultiTenancy |
-| Tenant-aware key resolution (future checkpoint) | Franz.Common.DynamoDB |
+| Tenant-aware key resolution | Franz.Common.DynamoDB |
 | Explicit document serialization (future checkpoint) | Franz.Common.DynamoDB |
 | Application access patterns and table/key design | Consuming application |
 | Local DynamoDB-compatible integration service | Test infrastructure only |
@@ -56,7 +56,17 @@ Future persistence APIs must preserve DynamoDB's actual model:
 
 The framework must not silently choose a universal table-per-entity or single-table design. Applications own their access patterns; the provider supplies tested primitives and enforces tenant boundaries.
 
-Tenant-owned data must use validated server-side tenant context. The framework must not accept a caller-selected tenant identifier as authority or assume that a single tenant partition key is a safe universal distribution strategy. The exact tenant-aware key contract is deferred to DDB-02 and must be established through tests before public API approval.
+### Tenant-aware key contract (DDB-02)
+
+Tenant-owned keys are derived exclusively from the validated `ITenantExecutionContextAccessor.Current` supplied by `Franz.Common.MultiTenancy`. The caller supplies only the application-defined logical partition component and optional typed sort key; it cannot provide or override the tenant identifier.
+
+The physical partition key is `TENANT#{tenant-guid:D}#PARTITION#{base64url(utf8(logical-partition-key))}`. The logical component is encoded using strict UTF-8 followed by unpadded Base64URL. This is reversible and prevents delimiter characters from producing ambiguous composite keys. The application owns the logical partition strategy and may use multiple logical partitions per tenant to distribute traffic.
+
+`DynamoDbItemKey` represents a string partition key and optional typed sort key. `DynamoDbKeyValue` supports string, number and binary values. String and binary sort keys are limited to 1024 bytes; partition keys are limited to 2048 UTF-8 bytes. Numeric input retains its original invariant representation and is validated for at most 38 significant digits and adjusted exponent range -130 through 125. Binary input and output are defensively copied.
+
+The resolver requires a present context, a non-empty tenant ID and an active tenant at resolution time. Missing or inactive context fails closed with `TenantIsolationException`. The default accessor and resolver are scoped registrations, and `TryAddScoped` preserves a host-provided accessor.
+
+This resolver is a tenant-key isolation primitive, not authorization. Application boundaries must still authorize tenant access. Pooled AWS deployments should consider IAM `dynamodb:LeadingKeys` policies as defense in depth; key prefixing alone is not authorization.
 
 ## Test-driven checkpoint sequence
 
