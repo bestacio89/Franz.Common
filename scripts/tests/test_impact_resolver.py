@@ -98,6 +98,15 @@ class ImpactResolverTests(unittest.TestCase):
             plan["selectedTestProjects"],
         )
         self.assertEqual(["core", "integration"], plan["selectedSuites"])
+        self.assertTrue(plan["runBuild"])
+
+    def test_test_project_only_change_does_not_select_global_build_gate(self) -> None:
+        plan = impact_resolver.resolve_impact(
+            self.graph, self.manifest, ["tests/Library.Tests/ServiceTests.cs"]
+        )
+
+        self.assertFalse(plan["runBuild"])
+        self.assertEqual(["core"], plan["selectedSuites"])
 
     def test_central_package_change_excludes_transitive_restore_consumers(self) -> None:
         plan = impact_resolver.resolve_impact(

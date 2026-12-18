@@ -8,7 +8,7 @@
 [![Native AOT](https://img.shields.io/badge/Native%20AOT-Qualified%20paths-success)](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/)
 [![Architecture](https://img.shields.io/badge/Architecture-DDD%20%7C%20CQRS%20%7C%20Clean-blue)](https://github.com/bestacio89/Franz.Common)
 [![Messaging](https://img.shields.io/badge/Messaging-Kafka%20%7C%20RabbitMQ%20%7C%20Azure-orange)](https://github.com/bestacio89/Franz.Common)
-[![Persistence](https://img.shields.io/badge/Persistence-EF%20Core%20%7C%20MongoDB%20%7C%20Cosmos-blue)](https://github.com/bestacio89/Franz.Common)
+[![Persistence](https://img.shields.io/badge/Persistence-EF%20Core%20%7C%20MongoDB%20%7C%20Cosmos%20%7C%20DynamoDB-blue)](https://github.com/bestacio89/Franz.Common)
 [![License](https://img.shields.io/badge/License-MIT-lightgrey)](LICENSE.MD)
 
 ---
@@ -22,7 +22,7 @@ The framework brings together:
 - **Domain modelling:** entities, aggregate roots, domain events, factories and value objects.
 - **Application execution:** CQRS mediator, generated handler registration and composable pipelines.
 - **Messaging:** broker-neutral envelopes, Kafka and RabbitMQ integrations, Azure transports, inbox/outbox contracts and Saga orchestration.
-- **Persistence:** EF Core relational adapters, MongoDB and Azure Cosmos DB integrations.
+- **Persistence:** EF Core relational adapters, MongoDB, Azure Cosmos DB and DynamoDB integrations.
 - **Cross-cutting capabilities:** validated multi-tenancy, identity, HTTP composition, gRPC, caching, resilience, logging and observability.
 - **Architecture governance:** automated dependency rules, runtime-contract tests, provider integration tests and explicit exception tracking.
 
@@ -38,7 +38,7 @@ The repository contains independently packaged components. The following groups 
 | Domain and application | `Franz.Common.Business`, `Franz.Common.Mediator`, `Franz.Common.Mediator.SourceGenerator` | DDD contracts, factories, dispatch and generated registrations |
 | Messaging | `Franz.Common.Messaging`, `Franz.Common.Messaging.Hosting`, `Franz.Common.Messaging.Kafka`, `Franz.Common.Messaging.RabbitMQ` | Broker-neutral message contracts, transport integrations and hosted listeners |
 | Saga orchestration | `Franz.Common.Messaging.Sagas` | Saga lifecycle, inbound event handling, retries, audit and persistence adapters |
-| Persistence | `Franz.Common.EntityFramework`, provider-specific EF packages, `Franz.Common.MongoDB`, `Franz.Common.AzureCosmosDB` | Relational and document persistence integrations |
+| Persistence | `Franz.Common.EntityFramework`, provider-specific EF packages, `Franz.Common.MongoDB`, `Franz.Common.AzureCosmosDB`, `Franz.Common.DynamoDB` | Relational, document and key-value persistence integrations |
 | Messaging persistence | `Franz.Common.Messaging.EntityFramework`, `Franz.Common.Messaging.AzureCosmosDB` | Provider-specific inbox and outbox stores over messaging contracts |
 | HTTP and RPC | `Franz.Common.Http.*`, `Franz.Common.Grpc`, `Franz.Common.Grpc.AspNetCore` | HTTP pipeline, clients, identity, multi-tenancy and gRPC boundaries |
 | Platform services | `Franz.Common.Caching`, `Franz.Common.MultiTenancy`, `Franz.Common.Identity`, `Franz.Common.SSO`, `Franz.Common.Logging` | Caching, tenant context, identity and operational concerns |
@@ -125,6 +125,8 @@ dotnet add package Franz.Common
 dotnet add package Franz.Common.Business
 dotnet add package Franz.Common.Mediator
 dotnet add package Franz.Common.Messaging
+# Add only when the application uses AWS DynamoDB
+dotnet add package Franz.Common.DynamoDB
 ```
 
 A minimal composition depends on the packages and features selected by the application. A generated Mediator registration, for example, is configured from the application assembly:
