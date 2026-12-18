@@ -24,6 +24,16 @@ This file records the framework's published release history and current unreleas
 - Document provider boundaries, local testing limitations, future native DynamoDB semantics, tenant isolation design constraints, AOT qualification boundaries and the test-driven checkpoint sequence.
 - This foundation does not yet provide document repositories, key modelling, transactions, batch operations, query abstractions or an AWS-managed-service conformance claim.
 
+### DynamoDB native query and pagination (DDB-04; in development)
+
+- Add tenant-scoped base-table Query using an application logical partition key resolved through the validated tenant execution context.
+- Add typed sort-key equality, inequality, BETWEEN and begins_with conditions, bounded page size, sort direction and explicit base-table consistency.
+- Preserve DynamoDB LastEvaluatedKey across pages, including empty filtered pages, and return one explicit page per Query call.
+- Authenticate opaque continuation tokens with HMAC-SHA256 and bind them to the table, tenant-resolved partition, key condition, filter expression/maps and page options.
+- Require a host-owned continuation-token key provider with at least 256-bit key material and historical-key lookup for rotation.
+- Deliberately defer secondary-index querying until tenant-safe index key and write contracts exist; no Scan fallback is introduced.
+- Add ExtendDB integration coverage for ordering, pagination, filtered empty pages, tenant isolation, token tampering and query-shape binding.
+
 ### HTTP API versioning and content negotiation
 
 - Configure the standard HTTP documentation/bootstrap path to use `UrlSegmentApiVersionReader` exclusively. API versions are carried in routes such as `/api/v1/orders`.
