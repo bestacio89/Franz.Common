@@ -27,7 +27,7 @@ public sealed class DynamoDbDocumentRepositoryIntegrationTests : IAsyncLifetime
 
     private readonly IContainer _container = new ContainerBuilder(ExtendDbImage)
         .WithPortBinding(18080, true)
-        .WithEnvironment("EXTENDDB__STORAGE__SQLITE__PATH", ":memory:")
+        .WithEnvironment("EXTENDDB__STORAGE__SQLITE__PATH", "/tmp/extenddb-dynamodb-tests.sqlite")
         .WithWaitStrategy(Wait.ForUnixContainer().UntilContainerIsHealthy())
         .Build();
 
@@ -79,6 +79,41 @@ public sealed class DynamoDbDocumentRepositoryIntegrationTests : IAsyncLifetime
                 WriteCapacityUnits = 1
             }
         });
+
+        await WaitForTableActiveAsync();
+    }
+
+    private async Task WaitForTableActiveAsync()
+    {
+        const int maxAttempts = 40;
+        var request = new DescribeTableRequest { TableName = TableName };
+
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        {
+            try
+            {
+                var response = await _client.DescribeTableAsync(request);
+                var status = response.Table.TableStatus?.ToString();
+
+                if (string.Equals(status, "ACTIVE", StringComparison.Ordinal))
+                    return;
+
+                if (string.Equals(status, "DELETING", StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException(
+                        $"DynamoDB test table '{TableName}' entered the DELETING state during fixture initialization.");
+                }
+            }
+            catch (ResourceNotFoundException) when (attempt < maxAttempts - 1)
+            {
+                // Table metadata may not be visible immediately after CreateTableAsync.
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+
+        throw new TimeoutException(
+            $"DynamoDB test table '{TableName}' did not become ACTIVE within {maxAttempts * 250} ms.");
     }
 
     public async Task DisposeAsync()
