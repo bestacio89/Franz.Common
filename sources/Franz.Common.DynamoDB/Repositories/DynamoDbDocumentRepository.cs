@@ -313,21 +313,269 @@ public sealed class DynamoDbDocumentRepository<T>
     }
 
     /// <summary>Executes one atomic native DynamoDB transaction for the configured table and current tenant.</summary>
-    public Task TransactWriteAsync(
+    public async Task TransactWriteAsync(
         DynamoDbTransactionRequest<T> request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        throw new NotImplementedException("DDB-05 transaction execution is not implemented yet.");
+
+        var transactionItems = new List<TransactWriteItem>(request.Operations.Count);
+        var targetIdentities = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var operation in request.Operations)
+        {
+            var key = ResolveKey(operation.LogicalPartitionKey, operation.SortKey);
+            var identity = CreateItemIdentity(key);
+            if (!targetIdentities.Add(identity))
+            {
+                throw new ArgumentException(
+                    "A DynamoDB transaction cannot target the same item more than once.",
+                    nameof(request));
+            }
+
+            transactionItems.Add(operation.Kind switch
+            {
+                DynamoDbTransactionOperationKind.Create => CreateTransactionPut(operation, key),
+                DynamoDbTransactionOperationKind.Replace => CreateTransactionReplace(operation, key),
+                DynamoDbTransactionOperationKind.Delete => CreateTransactionDelete(operation, key),
+                DynamoDbTransactionOperationKind.ConditionCheck => CreateTransactionConditionCheck(operation, key),
+                _ => throw new ArgumentOutOfRangeException(nameof(request), operation.Kind, "Unsupported DynamoDB transaction operation.")
+            });
+        }
+
+        var awsRequest = new TransactWriteItemsRequest
+        {
+            TransactItems = transactionItems,
+            ClientRequestToken = request.ClientRequestToken
+        };
+
+        // Preserve native TransactionCanceledException and its ordered CancellationReasons.
+        // DynamoDB owns atomicity, conflict classification and ClientRequestToken idempotency.
+        await _client.TransactWriteItemsAsync(awsRequest, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Executes one explicitly unconditional, non-atomic batch delete request.</summary>
-    public Task<DynamoDbBatchDeleteResult> BatchDeleteAsync(
+    public async Task<DynamoDbBatchDeleteResult> BatchDeleteAsync(
         DynamoDbBatchDeleteRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        throw new NotImplementedException("DDB-05 batch delete execution is not implemented yet.");
+
+        var operationsByIdentity = new Dictionary<string, DynamoDbBatchDeleteOperation>(StringComparer.Ordinal);
+        var writeRequests = new List<WriteRequest>(request.Operations.Count);
+
+        foreach (var operation in request.Operations)
+        {
+            var key = ResolveKey(operation.LogicalPartitionKey, operation.SortKey);
+            var identity = CreateItemIdentity(key);
+            if (!operationsByIdentity.TryAdd(identity, operation))
+            {
+                throw new ArgumentException(
+                    "A DynamoDB batch delete contains a duplicate physical item target.",
+                    nameof(request));
+            }
+
+            writeRequests.Add(new WriteRequest
+            {
+                DeleteRequest = new DeleteRequest
+                {
+                    Key = CreateKeyAttributes(key)
+                }
+            });
+        }
+
+        var response = await _client.BatchWriteItemAsync(
+            new BatchWriteItemRequest
+            {
+                RequestItems = new Dictionary<string, List<WriteRequest>>(StringComparer.Ordinal)
+                {
+                    [_table.TableName] = writeRequests
+                }
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        var unprocessedOperations = new List<DynamoDbBatchDeleteOperation>();
+        if (response.UnprocessedItems is { Count: > 0 } unprocessedItems)
+        {
+            if (unprocessedItems.Keys.Any(tableName => !string.Equals(tableName, _table.TableName, StringComparison.Ordinal)))
+            {
+                throw new InvalidOperationException("The DynamoDB batch response contained unprocessed items for an unexpected table.");
+            }
+
+            if (unprocessedItems.TryGetValue(_table.TableName, out var unprocessedWrites))
+            {
+                foreach (var write in unprocessedWrites)
+                {
+                    if (write?.DeleteRequest?.Key is null || write.PutRequest is not null)
+                    {
+                        throw new InvalidOperationException("The DynamoDB batch-delete response contained an unexpected write operation.");
+                    }
+
+                    var identity = CreateItemIdentityFromAttributes(write.DeleteRequest.Key);
+                    if (!operationsByIdentity.TryGetValue(identity, out var operation))
+                    {
+                        throw new InvalidOperationException("The DynamoDB batch-delete response contained an unrequested item key.");
+                    }
+
+                    if (unprocessedOperations.Contains(operation))
+                    {
+                        throw new InvalidOperationException("The DynamoDB batch-delete response repeated an unprocessed item key.");
+                    }
+
+                    unprocessedOperations.Add(operation);
+                }
+            }
+        }
+
+        return new DynamoDbBatchDeleteResult(request.Operations.Count, unprocessedOperations);
+    }
+
+    private TransactWriteItem CreateTransactionPut(
+        DynamoDbTransactionOperation<T> operation,
+        DynamoDbItemKey key)
+    {
+        var value = operation.Value
+            ?? throw new InvalidOperationException("A DynamoDB transaction Create operation requires a document value.");
+
+        return new TransactWriteItem
+        {
+            Put = new Put
+            {
+                TableName = _table.TableName,
+                Item = CreateItem(value, key, version: 1),
+                ConditionExpression = "attribute_not_exists(#__franz_pk)",
+                ExpressionAttributeNames = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["#__franz_pk"] = _table.PartitionKeyAttributeName
+                }
+            }
+        };
+    }
+
+    private TransactWriteItem CreateTransactionReplace(
+        DynamoDbTransactionOperation<T> operation,
+        DynamoDbItemKey key)
+    {
+        var value = operation.Value
+            ?? throw new InvalidOperationException("A DynamoDB transaction Replace operation requires a document value.");
+        var expectedVersion = operation.ExpectedVersion
+            ?? throw new InvalidOperationException("A DynamoDB transaction Replace operation requires an expected version.");
+        ValidateExpectedVersion(expectedVersion);
+
+        return new TransactWriteItem
+        {
+            Put = new Put
+            {
+                TableName = _table.TableName,
+                Item = CreateItem(value, key, checked(expectedVersion + 1)),
+                ConditionExpression = "#__franz_version = :__franz_expected_version",
+                ExpressionAttributeNames = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["#__franz_version"] = _table.VersionAttributeName
+                },
+                ExpressionAttributeValues = new Dictionary<string, AttributeValue>(StringComparer.Ordinal)
+                {
+                    [":__franz_expected_version"] = new() { N = expectedVersion.ToString(CultureInfo.InvariantCulture) }
+                }
+            }
+        };
+    }
+
+    private TransactWriteItem CreateTransactionDelete(
+        DynamoDbTransactionOperation<T> operation,
+        DynamoDbItemKey key)
+    {
+        var expectedVersion = operation.ExpectedVersion
+            ?? throw new InvalidOperationException("A DynamoDB transaction Delete operation requires an expected version.");
+        ValidateExpectedVersion(expectedVersion);
+
+        return new TransactWriteItem
+        {
+            Delete = new Delete
+            {
+                TableName = _table.TableName,
+                Key = CreateKeyAttributes(key),
+                ConditionExpression = "#__franz_version = :__franz_expected_version",
+                ExpressionAttributeNames = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["#__franz_version"] = _table.VersionAttributeName
+                },
+                ExpressionAttributeValues = new Dictionary<string, AttributeValue>(StringComparer.Ordinal)
+                {
+                    [":__franz_expected_version"] = new() { N = expectedVersion.ToString(CultureInfo.InvariantCulture) }
+                }
+            }
+        };
+    }
+
+    private TransactWriteItem CreateTransactionConditionCheck(
+        DynamoDbTransactionOperation<T> operation,
+        DynamoDbItemKey key)
+    {
+        ValidateConditionCheckPlaceholders(operation);
+
+        return new TransactWriteItem
+        {
+            ConditionCheck = new ConditionCheck
+            {
+                TableName = _table.TableName,
+                Key = CreateKeyAttributes(key),
+                ConditionExpression = operation.ConditionExpression,
+                ExpressionAttributeNames = operation.ExpressionAttributeNames.Count == 0
+                    ? null
+                    : operation.ExpressionAttributeNames.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+                ExpressionAttributeValues = operation.ExpressionAttributeValues.Count == 0
+                    ? null
+                    : operation.ExpressionAttributeValues.ToDictionary(
+                        pair => pair.Key,
+                        pair => CloneAttributeValue(pair.Value),
+                        StringComparer.Ordinal)
+            }
+        };
+    }
+
+    private static void ValidateConditionCheckPlaceholders(DynamoDbTransactionOperation<T> operation)
+    {
+        if (operation.ExpressionAttributeNames.ContainsKey("#__franz_pk")
+            || operation.ExpressionAttributeNames.ContainsKey("#__franz_version")
+            || operation.ExpressionAttributeValues.ContainsKey(":__franz_expected_version"))
+        {
+            throw new ArgumentException(
+                "A DynamoDB transaction condition check cannot use provider-reserved expression placeholders.",
+                nameof(operation));
+        }
+
+        if (operation.ExpressionAttributeValues.Any(pair => pair.Value is null))
+            throw new ArgumentException("A DynamoDB transaction condition check cannot contain null AttributeValue instances.", nameof(operation));
+    }
+
+    private string CreateItemIdentity(DynamoDbItemKey key)
+    {
+        var builder = new StringBuilder();
+        AppendFingerprintPart(builder, key.PartitionKey);
+        AppendFingerprintPart(builder, _table.SortKeyAttributeName is null || key.SortKey is null
+            ? string.Empty
+            : FingerprintKeyValue(key.SortKey));
+        return builder.ToString();
+    }
+
+    private string CreateItemIdentityFromAttributes(IReadOnlyDictionary<string, AttributeValue> attributes)
+    {
+        if (!attributes.TryGetValue(_table.PartitionKeyAttributeName, out var partitionKey)
+            || partitionKey.S is null)
+        {
+            throw new InvalidOperationException("The DynamoDB batch response omitted the configured partition-key attribute.");
+        }
+
+        DynamoDbKeyValue? sortKey = null;
+        if (_table.SortKeyAttributeName is not null)
+        {
+            if (!attributes.TryGetValue(_table.SortKeyAttributeName, out var sortKeyAttribute))
+                throw new InvalidOperationException("The DynamoDB batch response omitted the configured sort-key attribute.");
+            sortKey = FromAttributeValue(sortKeyAttribute);
+        }
+
+        return CreateItemIdentity(new DynamoDbItemKey(partitionKey.S, sortKey));
     }
 
     private string CreateQueryFingerprint(DynamoDbQueryRequest query, string physicalPartitionKey)
