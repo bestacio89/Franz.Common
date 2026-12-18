@@ -164,6 +164,56 @@ public sealed class DynamoDbTransactionAndBatchContractTests
         await client.Received(1).BatchWriteItemAsync(Arg.Any<BatchWriteItemRequest>(), cancellation.Token);
     }
 
+    [Fact]
+    public void BatchDeleteRequest_EnforcesTheServiceOperationLimit()
+    {
+        var operations = Enumerable.Range(0, 26)
+            .Select(index => new DynamoDbBatchDeleteOperation(
+                "orders", DynamoDbKeyValue.FromString($"ORDER#{index}")));
+
+        FluentActions.Invoking(() => new DynamoDbBatchDeleteRequest(operations))
+            .Should().Throw<ArgumentOutOfRangeException>()
+            .WithParameterName("operations");
+    }
+
+    [Fact]
+    public async Task TransactWriteAsync_PropagatesCancellationTokenToAws()
+    {
+        var (repository, client, _) = CreateRepository(Guid.NewGuid());
+        using var cancellation = new CancellationTokenSource();
+        client.TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), cancellation.Token)
+            .Returns(Task.CompletedTask);
+
+        await repository.TransactWriteAsync(new DynamoDbTransactionRequest<TestDocument>(
+        [
+            DynamoDbTransactionOperation<TestDocument>.Delete(
+                "orders", DynamoDbKeyValue.FromString("ORDER#transaction-cancel"), 1)
+        ]), cancellation.Token);
+
+        await client.Received(1).TransactWriteItemsAsync(
+            Arg.Any<TransactWriteItemsRequest>(), cancellation.Token);
+    }
+
+    [Fact]
+    public async Task TransactWriteAsync_PreservesNativeTransactionCancellationException()
+    {
+        var (repository, client, _) = CreateRepository(Guid.NewGuid());
+        var serviceException = new TransactionCanceledException("native transaction cancellation");
+        client.TransactWriteItemsAsync(
+            Arg.Any<TransactWriteItemsRequest>(),
+            Arg.Any<CancellationToken>())
+            .Returns(_ => throw serviceException);
+
+        Func<Task> execute = () => repository.TransactWriteAsync(new DynamoDbTransactionRequest<TestDocument>(
+        [
+            DynamoDbTransactionOperation<TestDocument>.Delete(
+                "orders", DynamoDbKeyValue.FromString("ORDER#transaction-failure"), 1)
+        ]));
+
+        var thrown = await execute.Should().ThrowAsync<TransactionCanceledException>();
+        thrown.Which.Should().BeSameAs(serviceException);
+    }
+
     private static (DynamoDbDocumentRepository<TestDocument> Repository, IAmazonDynamoDB Client, DynamoDbTenantKeyResolver Resolver)
         CreateRepository(Guid tenantId)
     {
