@@ -125,8 +125,15 @@ public sealed class DynamoDbKeyValue
         if (!hasNonZeroDigit) return true;
         if (significantDigits > 38) return false;
 
-        var adjustedExponent = explicitExponent - fractionDigits + significantDigits - 1L;
-        return adjustedExponent is >= -130 and <= 125;
+        try
+        {
+            var adjustedExponent = checked(explicitExponent - fractionDigits + significantDigits - 1L);
+            return adjustedExponent is >= -130 and <= 125;
+        }
+        catch (OverflowException)
+        {
+            return false;
+        }
     }
 
     private static void CountSignificantDigit(char digit, ref bool hasNonZeroDigit, ref int significantDigits)
