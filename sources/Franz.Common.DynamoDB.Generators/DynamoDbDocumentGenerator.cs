@@ -252,6 +252,9 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             builder.AppendLine("        }");
             builder.AppendLine("        else");
             builder.AppendLine("        {");
+            if (property.Required)
+                builder.Append("            if (attribute_").Append(Safe(property.Symbol.Name)).Append(".NULL == true) throw new global::System.FormatException(")
+                    .Append(Literal("Required DynamoDB attribute '" + property.Name + "' cannot be NULL.")).AppendLine(");");
             builder.Append("            ").Append(local).Append(" = ");
             if (property.Converter is not null)
             {
