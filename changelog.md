@@ -22,7 +22,18 @@ This file records the framework's published release history and current unreleas
 - Add a Testcontainers integration fixture backed by the digest-pinned ExtendDB development image and verify signed SDK connectivity with `ListTables`.
 - Register the provider and test project in the solution and database suite manifest.
 - Document provider boundaries, local testing limitations, future native DynamoDB semantics, tenant isolation design constraints, AOT qualification boundaries and the test-driven checkpoint sequence.
-- This foundation does not yet provide document repositories, key modelling, transactions, batch operations, query abstractions or an AWS-managed-service conformance claim.
+- DDB-02 through DDB-05 subsequently add tenant-aware key modelling, explicit document persistence, authenticated base-table query pagination, native transactions and bounded batch deletion. No AWS-managed-service conformance claim is implied.
+
+### DynamoDB native transactions and batch deletion (DDB-05; in development)
+
+- Add native TransactWriteItems support for Create, Replace, Delete and ConditionCheck on the configured repository table.
+- Preserve DDB-03 optimistic concurrency: Create is conditional on key absence; Replace and Delete require the expected persisted version; Replace increments the version atomically.
+- Resolve every transaction key through the validated tenant execution context and reject duplicate physical target items before the AWS SDK call.
+- Enforce the DynamoDB 1–100 transaction action bound and the 1–36 character optional ClientRequestToken contract. Preserve native transaction exceptions and cancellation reasons.
+- Add explicitly unconditional, non-atomic BatchDelete using BatchWriteItem with the 1–25 item bound. Batch Put is intentionally excluded because BatchWriteItem cannot enforce the persisted-version condition.
+- Map UnprocessedItems back to the original logical delete operations, report partial success explicitly and leave retry policy to the caller. Never discard unprocessed work or automatically retry.
+- Add deterministic SDK contract tests plus ExtendDB integration coverage for transaction commit/rollback and batch deletion.
+- Update package usage documentation and architecture acceptance criteria with the transaction, concurrency and partial-batch boundaries.
 
 ### DynamoDB native query and pagination (DDB-04; in development)
 

@@ -229,24 +229,30 @@ Do not check in a permanently failing test project, speculative test files exclu
 
 **Transactions**
 
-- A valid multi-item TransactWriteItems request commits all operations atomically.
+- DynamoDbTransactionRequest accepts 1–100 operations and rejects empty or oversized requests before SDK execution.
+- The current repository transaction is scoped to its configured table and one injected AWS client/Region/account context; it cannot compose arbitrary table or client contexts.
+- Every operation resolves its physical partition from the current validated tenant execution context.
+- A transaction cannot target the same physical item more than once, including a ConditionCheck paired with a write to that item.
+- Create uses a conditional Put that requires the primary-key item to be absent and initializes __franz_version to 1.
+- Replace uses a conditional Put against the expected __franz_version and increments it atomically.
+- Delete requires the expected __franz_version.
+- ConditionCheck accepts an explicit application-owned condition expression and expression maps; provider-reserved placeholders are rejected.
 - A conditional failure rolls back every operation in the transaction.
-- Duplicate target items are rejected before the AWS SDK call.
-- Transaction size and item-count boundaries are validated against the documented service limits.
-- Transaction composition cannot mix incompatible account/Region/table contexts.
-- Cancellation and service cancellation reasons remain observable.
-- Transaction conflict, conditional failure, validation error and transport failure are not collapsed into one exception type.
-- Transaction result semantics do not pretend to provide relational EF Core change tracking or a generic UnitOfWork.
+- Optional ClientRequestToken values are limited to 1–36 characters; the AWS service owns idempotency behavior and its time window.
+- CancellationToken is propagated. Native AWS transaction exceptions, including ordered CancellationReasons, propagate without flattening or reclassification.
+- DynamoDB enforces aggregate transaction payload size; the provider does not use an approximate local byte estimator.
+- Transaction semantics do not pretend to provide relational EF Core change tracking or a generic UnitOfWork.
 
 **Batch operations**
 
-- Batch write requests respect the service's per-request operation limit.
-- UnprocessedItems are returned to the caller or handled by an explicitly bounded policy; they are never silently discarded.
-- Partial success is represented distinctly from complete success.
-- Retrying unprocessed items does not resend already processed items.
-- Retry loops honor cancellation and have explicit attempt/time bounds if the provider offers a retry helper.
-- Batch operations are never described or tested as atomic.
-- Conditional writes are not emulated through BatchWriteItem.
+- DDB-05 exposes delete-only BatchWriteItem through BatchDeleteAsync; Batch Put is intentionally excluded because BatchWriteItem cannot condition writes on __franz_version and would weaken DDB-03 optimistic concurrency.
+- A batch delete accepts 1–25 unique tenant-resolved physical item targets and rejects duplicates before SDK execution.
+- BatchDelete is explicitly unconditional and non-atomic. It does not provide optimistic concurrency and may succeed when an item is already absent.
+- UnprocessedItems are mapped back to the original logical delete operations and returned; unknown or malformed response items fail closed rather than being silently discarded.
+- DynamoDbBatchDeleteResult distinguishes requested, processed and unprocessed counts and exposes IsComplete.
+- The provider does not retry automatically. A caller may resubmit only the returned UnprocessedOperations; already processed deletes are not included.
+- CancellationToken is propagated to BatchWriteItem.
+- Batch operations are never described or tested as atomic; conditional writes are not emulated through BatchWriteItem.
 
 ### DDB-06 — Mapping and Native AOT qualification
 

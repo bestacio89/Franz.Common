@@ -8,7 +8,7 @@ Franz.Common.DynamoDB provides the AWS SDK V4 low-level DynamoDB client and stan
 
 ## Current capability boundary
 
-DDB-01 provides AWS SDK V4 client registration. DDB-02 adds a typed DynamoDB primary-key model and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. DDB-04 adds tenant-scoped base-table Query and authenticated pagination. Secondary-index queries, transactions, batch operations, table provisioning and generated mapping remain out of scope.
+DDB-01 provides AWS SDK V4 client registration. DDB-02 adds a typed DynamoDB primary-key model and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. DDB-04 adds tenant-scoped base-table Query and authenticated pagination. DDB-05 adds version-aware native transactions and explicitly unconditional, non-atomic batch deletion. Secondary-index queries, table provisioning and generated mapping remain out of scope.
 
 The package uses the AWS SDK low-level **IAmazonDynamoDB** client. It does not depend on Entity Framework Core, MongoDB, Azure Cosmos DB or Franz messaging packages.
 
@@ -58,6 +58,64 @@ The development image serves plain HTTP and does not provide production access c
 ## Architecture and roadmap
 
 See [DynamoDB Provider Architecture](../../Docs/Architecture/dynamodb-provider.md) for package boundaries, local testing limitations, native DynamoDB semantics, tenant isolation constraints and the TDD checkpoint sequence.
+
+## Native transactions and batch deletion (DDB-05)
+
+Transactions execute through the native DynamoDB TransactWriteItems API and remain scoped to the repository's configured table and injected AWS client. Every logical partition is tenant-resolved internally:
+
+```csharp
+await repository.TransactWriteAsync(new DynamoDbTransactionRequest<OrderDocument>(
+[
+    DynamoDbTransactionOperation<OrderDocument>.Create(
+        "orders", DynamoDbKeyValue.FromString("ORDER#1001"), new OrderDocument("new")),
+    DynamoDbTransactionOperation<OrderDocument>.Replace(
+        "orders", DynamoDbKeyValue.FromString("ORDER#1002"), expectedVersion: 3,
+        new OrderDocument("updated")),
+    DynamoDbTransactionOperation<OrderDocument>.Delete(
+        "orders", DynamoDbKeyValue.FromString("ORDER#1003"), expectedVersion: 2),
+    DynamoDbTransactionOperation<OrderDocument>.ConditionCheck(
+        "orders",
+        DynamoDbKeyValue.FromString("ORDER#1004"),
+        "attribute_exists(#status)",
+        new Dictionary<string, string> { ["#status"] = "status" })
+],
+clientRequestToken: "orders-command-2026-0001"), cancellationToken);
+```
+
+- Create is conditional on key absence and initializes the persisted version to 1.
+- Replace and Delete require the supplied expected version. Replace increments the version atomically.
+- ConditionCheck accepts an application-owned condition expression and expression maps.
+- Transactions contain 1–100 unique physical target items. Duplicate targets are rejected before the SDK call, including a ConditionCheck combined with a write to the same item.
+- The optional ClientRequestToken must contain 1–36 characters. AWS owns the idempotency window and behavior.
+- Conditional failure rolls back the complete transaction. Native AWS transaction exceptions and ordered cancellation reasons propagate unchanged.
+- Transaction payload-size enforcement remains with DynamoDB; the provider does not estimate serialized request size.
+
+Batch deletion is intentionally narrower:
+
+```csharp
+var result = await repository.BatchDeleteAsync(new DynamoDbBatchDeleteRequest(
+[
+    new DynamoDbBatchDeleteOperation("orders", DynamoDbKeyValue.FromString("ORDER#1005")),
+    new DynamoDbBatchDeleteOperation("orders", DynamoDbKeyValue.FromString("ORDER#1006"))
+]), cancellationToken);
+
+if (!result.IsComplete)
+{
+    // Resubmit only these operations; already processed deletes are excluded.
+    var retry = await repository.BatchDeleteAsync(
+        new DynamoDbBatchDeleteRequest(result.UnprocessedOperations),
+        cancellationToken);
+}
+```
+
+- BatchDelete accepts 1–25 unique physical item targets.
+- It is unconditional and non-atomic. It does not enforce the persisted document version and may delete an already-missing item without error.
+- Batch Put is deliberately not exposed: BatchWriteItem cannot express the version condition required to preserve DDB-03 optimistic concurrency.
+- Partial success is explicit through RequestedCount, ProcessedCount, UnprocessedOperations and IsComplete.
+- The provider never discards UnprocessedItems and does not retry automatically. Callers control whether and when to resubmit the returned unprocessed operations.
+- Cancellation is propagated to the AWS SDK.
+
+Use transaction Delete when optimistic concurrency is required. Do not use BatchDelete as a substitute for version-conditional business deletion.
 
 ## License
 
@@ -114,7 +172,7 @@ Repository methods accept an application logical partition key and optional type
 - `DeleteAsync` requires the expected version.
 - Conditional replace/delete failures raise `DynamoDbConcurrencyException`. The provider does not claim to distinguish missing items from stale versions when DynamoDB's conditional failure does not provide that distinction.
 
-The provider reserves `__franz_version` and the configured primary-key attribute names. Serializers must not emit those attributes. Table creation, query/pagination, partial updates, transactions, batch operations and source-generated mapping belong to later checkpoints. The serializer contract is explicit and application-owned; no runtime reflection mapping is performed by the provider.
+The provider reserves `__franz_version` and the configured primary-key attribute names. Serializers must not emit those attributes. Table creation, partial updates and source-generated mapping belong to later checkpoints. The serializer contract is explicit and application-owned; no runtime reflection mapping is performed by the provider.
 ## Native query and pagination (DDB-04)
 
 Use a typed sort-key condition and a host-provided continuation-token key provider to query one tenant-scoped base-table partition:
