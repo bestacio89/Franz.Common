@@ -21,6 +21,10 @@ public sealed class GeneratedOrderDocument
     public decimal Total { get; }
 
     public string? Note { get; init; }
+
+    public byte[] Payload { get; init; } = [];
+
+    public double Score { get; init; }
 }
 
 public sealed class DynamoDbGeneratedSerializerTests
@@ -29,7 +33,7 @@ public sealed class DynamoDbGeneratedSerializerTests
     public void GeneratedSerializer_RoundTripsConstructorBoundAndNullableProperties()
     {
         IDynamoDbDocumentSerializer<GeneratedOrderDocument> serializer = new GeneratedOrderDocumentDynamoDbDocumentSerializer();
-        var source = new GeneratedOrderDocument("ORD-42", 123.45m) { Note = "priority" };
+        var source = new GeneratedOrderDocument("ORD-42", 123.45m) { Note = "priority", Payload = [1, 2, 3], Score = 1.5d };
 
         var attributes = serializer.Serialize(source);
         var restored = serializer.Deserialize(attributes);
@@ -37,9 +41,13 @@ public sealed class DynamoDbGeneratedSerializerTests
         attributes["order_id"].S.Should().Be("ORD-42");
         attributes["total_amount"].N.Should().Be("123.45");
         attributes["Note"].S.Should().Be("priority");
+        attributes["Payload"].B!.ToArray().Should().Equal(1, 2, 3);
+        attributes["Score"].N.Should().Be("1.5");
         restored.OrderId.Should().Be(source.OrderId);
         restored.Total.Should().Be(source.Total);
         restored.Note.Should().Be(source.Note);
+        restored.Payload.Should().Equal(source.Payload);
+        restored.Score.Should().Be(source.Score);
     }
 
     [Fact]
@@ -53,6 +61,18 @@ public sealed class DynamoDbGeneratedSerializerTests
 
         attributes["Note"].NULL.Should().BeTrue();
         restored.Note.Should().BeNull();
+    }
+
+    [Fact]
+    public void GeneratedSerializer_RejectsNonFiniteFloatingPointValues()
+    {
+        IDynamoDbDocumentSerializer<GeneratedOrderDocument> serializer = new GeneratedOrderDocumentDynamoDbDocumentSerializer();
+        var source = new GeneratedOrderDocument("ORD-45", 10m) { Score = double.NaN };
+
+        Action serialize = () => serializer.Serialize(source);
+
+        serialize.Should().Throw<ArgumentOutOfRangeException>()
+            .WithMessage("*DynamoDB numbers must be finite.*");
     }
 
     [Fact]

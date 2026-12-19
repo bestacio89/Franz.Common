@@ -317,23 +317,28 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
     private static string ToAttribute(ITypeSymbol type, string expression)
     {
         var actual = NullableUnderlying(type);
+        if (actual.SpecialType == SpecialType.System_Single)
+            return "new global::Amazon.DynamoDBv2.Model.AttributeValue { N = global::System.Single.IsFinite(" + expression + ") ? " + expression + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture) : throw new global::System.ArgumentOutOfRangeException(\"value\", \"DynamoDB numbers must be finite.\") }";
+        if (actual.SpecialType == SpecialType.System_Double)
+            return "new global::Amazon.DynamoDBv2.Model.AttributeValue { N = global::System.Double.IsFinite(" + expression + ") ? " + expression + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture) : throw new global::System.ArgumentOutOfRangeException(\"value\", \"DynamoDB numbers must be finite.\") }";
+
         var code = actual.SpecialType switch
         {
             SpecialType.System_String => "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + " }",
             SpecialType.System_Boolean => "new global::Amazon.DynamoDBv2.Model.AttributeValue { BOOL = " + expression + " }",
             SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16
                 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
-                or SpecialType.System_Decimal or SpecialType.System_Single or SpecialType.System_Double
+                or SpecialType.System_Decimal
                 => "new global::Amazon.DynamoDBv2.Model.AttributeValue { N = " + expression + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture) }",
             _ => null
         };
         if (code is not null) return code;
         var name = actual.ToDisplayString();
+        if (IsByteArray(actual)) return "new global::Amazon.DynamoDBv2.Model.AttributeValue { B = new global::System.IO.MemoryStream((byte[])" + expression + ".Clone(), false) }";
         if (name == "System.Guid") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToString(\"D\") }";
         if (name == "System.DateTime") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = (" + expression + ".Kind == global::System.DateTimeKind.Utc ? " + expression + " : throw new global::System.ArgumentException(\"DynamoDB DateTime values must have DateTimeKind.Utc.\")).ToString(\"O\", global::System.Globalization.CultureInfo.InvariantCulture) }";
         if (name == "System.DateTimeOffset") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToUniversalTime().ToString(\"O\", global::System.Globalization.CultureInfo.InvariantCulture) }";
         if (actual.TypeKind == TypeKind.Enum) return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToString() }";
-        if (name == "System.Byte[]") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { B = new global::System.IO.MemoryStream(" + expression + ", false) }";
         return "throw new global::System.NotSupportedException()";
     }
 
@@ -345,7 +350,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         var field = actual.SpecialType == SpecialType.System_String ? "S"
             : actual.SpecialType == SpecialType.System_Boolean ? "BOOL"
             : IsNumeric(actual) ? "N"
-            : actual.ToDisplayString() == "System.Byte[]" ? "B"
+            : IsByteArray(actual) ? "B"
             : "S";
         var conversion = actual.SpecialType switch
         {
@@ -359,16 +364,16 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             SpecialType.System_UInt32 => "uint.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
             SpecialType.System_Int64 => "long.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
             SpecialType.System_UInt64 => "ulong.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
-            SpecialType.System_Decimal => "decimal.Parse(" + attribute + ".N!, global::System.Globalization.NumberStyles.Number, global::System.Globalization.CultureInfo.InvariantCulture)",
-            SpecialType.System_Single => "float.Parse(" + attribute + ".N!, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture)",
-            SpecialType.System_Double => "double.Parse(" + attribute + ".N!, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Decimal => "decimal.Parse(" + attribute + ".N!, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Single => "global::System.Single.Parse(" + attribute + ".N!, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture) is var parsedSingle && global::System.Single.IsFinite(parsedSingle) ? parsedSingle : throw new global::System.FormatException(\"DynamoDB numeric value is outside the finite Single range.\")",
+            SpecialType.System_Double => "global::System.Double.Parse(" + attribute + ".N!, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture) is var parsedDouble && global::System.Double.IsFinite(parsedDouble) ? parsedDouble : throw new global::System.FormatException(\"DynamoDB numeric value is outside the finite Double range.\")",
             _ => null
         };
         if (actual.ToDisplayString() == "System.Guid") conversion = "global::System.Guid.ParseExact(" + attribute + ".S!, \"D\")";
         if (actual.ToDisplayString() == "System.DateTime") conversion = "global::System.DateTime.Parse(" + attribute + ".S!, global::System.Globalization.CultureInfo.InvariantCulture, global::System.Globalization.DateTimeStyles.RoundtripKind)";
         if (actual.ToDisplayString() == "System.DateTimeOffset") conversion = "global::System.DateTimeOffset.Parse(" + attribute + ".S!, global::System.Globalization.CultureInfo.InvariantCulture, global::System.Globalization.DateTimeStyles.RoundtripKind)";
         if (actual.TypeKind == TypeKind.Enum) conversion = "global::System.Enum.Parse<" + actual.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(" + attribute + ".S!, false)";
-        if (actual.ToDisplayString() == "System.Byte[]") conversion = attribute + ".B is null ? throw new global::System.FormatException(\"Expected DynamoDB Binary attribute.\") : " + attribute + ".B.ToArray()";
+        if (IsByteArray(actual)) conversion = attribute + ".B is null ? throw new global::System.FormatException(\"Expected DynamoDB Binary attribute.\") : " + attribute + ".B.ToArray()";
         if (conversion is null) return "throw new global::System.NotSupportedException()";
         var guard = field == "BOOL" ? attribute + ".BOOL.HasValue" : field == "B" ? attribute + ".B is not null" : attribute + "." + field + " is not null";
         var result = "(" + guard + " ? " + conversion + " : throw new global::System.FormatException(\"DynamoDB attribute has an unexpected or missing type.\") )";
@@ -385,8 +390,12 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Decimal
             or SpecialType.System_Single or SpecialType.System_Double
             || actual.TypeKind == TypeKind.Enum
-            || actual.ToDisplayString() is "System.Guid" or "System.DateTime" or "System.DateTimeOffset" or "System.Byte[]";
+            || IsByteArray(actual)
+            || actual.ToDisplayString() is "System.Guid" or "System.DateTime" or "System.DateTimeOffset";
     }
+
+    private static bool IsByteArray(ITypeSymbol type)
+        => type is IArrayTypeSymbol array && array.Rank == 1 && array.ElementType.SpecialType == SpecialType.System_Byte;
 
     private static bool IsNumeric(ITypeSymbol type) => type.SpecialType is SpecialType.System_Byte or SpecialType.System_SByte
         or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32
