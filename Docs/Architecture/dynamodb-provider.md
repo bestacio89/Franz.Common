@@ -2,7 +2,7 @@
 
 ## Status
 
-DDB-01 establishes the provider package boundary, AWS SDK client registration and a repeatable ExtendDB integration fixture. DDB-02 adds typed primary-key values and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. DDB-04 adds tenant-scoped base-table Query and authenticated pagination. Secondary-index querying, transactions, batch operations and generated mapping remain out of scope.
+DDB-01 establishes the provider package boundary, AWS SDK client registration and a repeatable ExtendDB integration fixture. DDB-02 adds typed primary-key values and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. DDB-04 adds tenant-scoped base-table Query and authenticated pagination. DDB-05 adds native version-aware transactions and explicitly non-atomic batch deletion. DDB-06 is approved: it adds an optional DynamoDB-specific incremental source generator while preserving manual serializers, plus a narrowly scoped AWS SDK/client/serializer Native AOT smoke application. DDB-06 implementation and AOT qualification are pending.
 
 The provider is greenfield. Its design must preserve DynamoDB-native semantics rather than emulate relational EF Core behavior.
 
@@ -254,7 +254,23 @@ Do not check in a permanently failing test project, speculative test files exclu
 - CancellationToken is propagated to BatchWriteItem.
 - Batch operations are never described or tested as atomic; conditional writes are not emulated through BatchWriteItem.
 
-### DDB-06 — Mapping and Native AOT qualification
+### DDB-06 — Mapping and Native AOT qualification (approved design; implementation pending)
+
+**Architecture decision**
+
+The mapping boundary is deliberately split:
+
+- `Franz.Common.Mapping` owns CLR object-to-object mapping. Its generated `IMapper<TSource, TDestination>` contract and existing manual mapping support remain independent of persistence providers.
+- `Franz.Common.DynamoDB` owns DynamoDB document serialization through `IDynamoDbDocumentSerializer<T>`. This contract maps application documents to and from AWS `AttributeValue` structures and remains the runtime provider boundary.
+- DynamoDB-specific source generation belongs in a separate analyzer package, `Franz.Common.DynamoDB.Generators`. It generates implementations of the existing serializer contract; it does not replace or extend the generic object mapper with DynamoDB-specific behavior.
+- The runtime `Franz.Common.DynamoDB` package must not depend on compiler tooling or the generator assembly. Consumer projects reference the generator as an analyzer.
+- Generated and hand-written serializers are interchangeable at the existing repository boundary. Manual serializers remain a supported first-class path when generation is disabled, unavailable or unsuitable.
+- The generator must use compile-time symbol analysis and emit direct typed code. It must not use runtime reflection for member discovery, construction or conversion.
+- Unsupported or ambiguous document shapes produce deterministic compile-time diagnostics. No silent reflection fallback, lossy conversion or implicit serializer substitution is permitted.
+- The initial generator scope is intentionally bounded to a documented set of CLR and DynamoDB attribute types. Any expansion requires explicit tests and diagnostics; it must not infer unsupported collection/set/null semantics.
+- Provider-owned primary-key and `__franz_version` metadata remain exclusively controlled by `DynamoDbDocumentRepository<T>`. Generated serializers cannot write or override those attributes.
+
+This decision avoids forcing DynamoDB's typed attribute model through `Franz.Common.Mapping`, while preserving the framework's existing manual-plus-generated mapping philosophy. It also keeps the runtime provider domain-agnostic and independent from compiler tooling.
 
 **Manual mapping**
 
@@ -277,7 +293,9 @@ Do not check in a permanently failing test project, speculative test files exclu
 
 **AOT and trimming**
 
-- A minimal consumer app registers the provider and executes a real serialization + DynamoDB operation path.
+- Add `tests/Franz.Common.DynamoDB.AotSmokeTest` as a minimal consumer executable with `PublishAot`, trimming and trim analysis enabled; linker warnings in the supported path are treated as errors.
+- The smoke app registers `IAmazonDynamoDB` through `AddFranzDynamoDb`, exercises both a generated serializer and a hand-written serializer, and executes a representative SDK operation path against a controlled local endpoint or test double without requiring a live AWS account.
+- The test validates the client construction/DI path and the serializer pipeline only. It is not a database-provider AOT qualification and does not prove all SDK operations, AWS service behaviors or arbitrary consumer models are AOT-safe.
 - Publish with PublishAot and trimming enabled completes without unexplained warnings.
 - The native executable runs the smoke scenario.
 - No unbounded reflection, dynamic assembly loading or runtime generic construction is introduced by the supported path.
@@ -292,7 +310,11 @@ AWS contract tests must use an isolated account/role and unique resource namespa
 
 ## Native AOT
 
-DDB-03 makes no package-wide Native AOT claim. The explicit serializer contract avoids framework runtime reflection, but the provider cannot claim consumer serializer or AWS SDK operation paths are trim-safe until the dedicated DDB-06 publish-and-execute smoke tests validate them. Prefer manual or generated serialization metadata; keep the runtime provider independent of compiler tooling.
+DDB-03 made no package-wide Native AOT claim. DDB-06's approved smoke app will qualify only the exact AWS SDK client registration and serializer execution path it exercises. A successful smoke publish does not establish database-provider AOT compatibility or guarantee arbitrary AWS SDK operations and consumer models are trim-safe. Database AOT remains explicitly deferred. Prefer manual or generated serialization metadata; keep the runtime provider independent of compiler tooling.
+
+## Decision record
+
+See [DDB-06 — DynamoDB Document Mapping and Native AOT Qualification](dynamodb-mapping-aot-decision.md) for the approved decision, rationale, consequences and acceptance criteria.
 
 ## References
 
