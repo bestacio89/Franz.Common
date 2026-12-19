@@ -184,7 +184,7 @@ The initial generator will support only an explicitly documented set of CLR/Dyna
 
 DDB-06 also adds a trimmed Native AOT smoke executable that validates the AWS SDK client registration and representative manual/generated serializer execution path. A successful smoke test qualifies only the exact exercised path. It does not establish package-wide database-provider AOT compatibility, and database AOT remains deferred.
 
-See [DynamoDB Provider Architecture](../../Docs/Architecture/dynamodb-provider.md) for the approved decision, generator boundary, validation matrix and acceptance criteria.
+See [DynamoDB Provider Architecture](../../Docs/Architecture/dynamodb-provider.md) and the [DDB-06 architecture decision](../../Docs/Architecture/dynamodb-mapping-aot-decision.md) for the approved design, generator boundary, validation matrix and acceptance criteria.
 ## Native query and pagination (DDB-04)
 
 Use a typed sort-key condition and a host-provided continuation-token key provider to query one tenant-scoped base-table partition:
