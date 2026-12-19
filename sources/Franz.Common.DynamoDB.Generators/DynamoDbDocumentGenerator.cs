@@ -21,12 +21,12 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
     private static readonly DiagnosticDescriptor InvalidTarget = new(
         "FRZDDB001", "Invalid DynamoDB document target",
-        "DynamoDB document '{0}' must be a non-static, non-generic, top-level class or record with accessible public members",
+        "DynamoDB document '{0}' must be a non-static, non-generic, top-level public class or record",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
     private static readonly DiagnosticDescriptor UnsupportedMember = new(
-        "FRZDDB002", "Unsupported DynamoDB document member",
-        "Property '{0}' has an unsupported or inaccessible generated serialization shape: {1}",
+        "FRZDDB002", "Unsupported inherited DynamoDB document shape",
+        "Document '{0}' inherits members from '{1}', which is not supported by this generator checkpoint",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
     private static readonly DiagnosticDescriptor DuplicateName = new(
@@ -76,6 +76,13 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             || symbol.TypeKind != TypeKind.Class || symbol.DeclaredAccessibility != Accessibility.Public)
         {
             context.ReportDiagnostic(Diagnostic.Create(InvalidTarget, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString()));
+            return;
+        }
+
+        if (symbol.BaseType is not null && symbol.BaseType.SpecialType != SpecialType.System_Object)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(UnsupportedMember, symbol.Locations.FirstOrDefault(),
+                symbol.ToDisplayString(), symbol.BaseType.ToDisplayString()));
             return;
         }
 
@@ -219,9 +226,19 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             builder.Append("        attributes[").Append(Literal(property.Name)).Append("] = ");
             if (property.Converter is not null)
             {
-                builder.Append("((global::Franz.Common.DynamoDB.Documents.IDynamoDbValueConverter<")
-                    .Append(property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
-                    .Append(">)_converter_").Append(Safe(property.Symbol.Name)).Append(").ToAttributeValue(").Append(member).AppendLine(");");
+                if (nullable)
+                {
+                    builder.Append(member).Append(" is null ? new global::Amazon.DynamoDBv2.Model.AttributeValue { NULL = true } : ")
+                        .Append("((global::Franz.Common.DynamoDB.Documents.IDynamoDbValueConverter<")
+                        .Append(property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                        .Append(">)_converter_").Append(Safe(property.Symbol.Name)).Append(").ToAttributeValue(").Append(member).AppendLine(");");
+                }
+                else
+                {
+                    builder.Append("((global::Franz.Common.DynamoDB.Documents.IDynamoDbValueConverter<")
+                        .Append(property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                        .Append(">)_converter_").Append(Safe(property.Symbol.Name)).Append(").ToAttributeValue(").Append(member).AppendLine(");");
+                }
             }
             else if (nullable)
             {
@@ -258,6 +275,11 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             builder.Append("            ").Append(local).Append(" = ");
             if (property.Converter is not null)
             {
+                if (property.Symbol.NullableAnnotation == NullableAnnotation.Annotated
+                    || property.Symbol.Type is INamedTypeSymbol converterNullable && converterNullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+                {
+                    builder.Append("attribute_").Append(Safe(property.Symbol.Name)).Append(".NULL == true ? default : ");
+                }
                 builder.Append("((global::Franz.Common.DynamoDB.Documents.IDynamoDbValueConverter<")
                     .Append(property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
                     .Append(">)_converter_").Append(Safe(property.Symbol.Name)).Append(").FromAttributeValue(attribute_")
@@ -272,9 +294,20 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
         var arguments = constructor.Parameters.Select(parameter =>
             "value_" + Safe(properties.First(property => string.Equals(property.Symbol.Name, parameter.Name, StringComparison.OrdinalIgnoreCase)).Symbol.Name));
-        builder.Append("        var result = new ").Append(typeName).Append('(').Append(string.Join(", ", arguments)).AppendLine(");");
-        foreach (var property in properties.Where(property => !constructorProperties.Contains(property)))
-            builder.Append("        result.").Append(Escape(property.Symbol.Name)).Append(" = value_").Append(Safe(property.Symbol.Name)).AppendLine(";");
+        var remainingProperties = properties.Where(property => !constructorProperties.Contains(property)).ToArray();
+        builder.Append("        var result = new ").Append(typeName).Append('(').Append(string.Join(", ", arguments)).Append(')');
+        if (remainingProperties.Length > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("        {");
+            foreach (var property in remainingProperties)
+                builder.Append("            ").Append(Escape(property.Symbol.Name)).Append(" = value_").Append(Safe(property.Symbol.Name)).AppendLine(",");
+            builder.AppendLine("        };");
+        }
+        else
+        {
+            builder.AppendLine(";");
+        }
         builder.AppendLine("        return result;");
         builder.AppendLine("    }");
         builder.AppendLine("}");
@@ -297,7 +330,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         if (code is not null) return code;
         var name = actual.ToDisplayString();
         if (name == "System.Guid") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToString(\"D\") }";
-        if (name == "System.DateTime") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToUniversalTime().ToString(\"O\", global::System.Globalization.CultureInfo.InvariantCulture) }";
+        if (name == "System.DateTime") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = (" + expression + ".Kind == global::System.DateTimeKind.Utc ? " + expression + " : throw new global::System.ArgumentException(\"DynamoDB DateTime values must have DateTimeKind.Utc.\")).ToString(\"O\", global::System.Globalization.CultureInfo.InvariantCulture) }";
         if (name == "System.DateTimeOffset") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToUniversalTime().ToString(\"O\", global::System.Globalization.CultureInfo.InvariantCulture) }";
         if (actual.TypeKind == TypeKind.Enum) return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToString() }";
         if (name == "System.Byte[]") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { B = new global::System.IO.MemoryStream(" + expression + ", false) }";
@@ -365,7 +398,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             ? named.TypeArguments[0] : type;
 
     private static bool IsValidConverter(INamedTypeSymbol converter, ITypeSymbol propertyType)
-        => !converter.IsAbstract && converter.TypeKind == TypeKind.Class
+        => converter.DeclaredAccessibility == Accessibility.Public && !converter.IsAbstract && converter.TypeKind == TypeKind.Class
             && converter.InstanceConstructors.Any(ctor => ctor.Parameters.Length == 0 && ctor.DeclaredAccessibility == Accessibility.Public)
             && converter.AllInterfaces.Any(contract => contract.OriginalDefinition.ToDisplayString()
                 == "Franz.Common.DynamoDB.Documents.IDynamoDbValueConverter<TValue>"

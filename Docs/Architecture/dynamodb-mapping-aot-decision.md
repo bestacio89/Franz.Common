@@ -101,3 +101,18 @@ The smoke test qualifies only the exact SDK/client/serializer path it executes. 
 - Changes to optimistic concurrency, transactions, batch operations or tenant-key resolution.
 - Reflection-based serializer fallback.
 - Changes to the public `Franz.Common.Mapping` contracts.
+
+
+## DDB-06B implementation boundary
+
+DDB-06B introduces the first generated serializer baseline:
+
+- Runtime metadata attributes: `DynamoDbDocumentAttribute`, `DynamoDbPropertyNameAttribute`, `DynamoDbIgnoreAttribute`, `DynamoDbRequiredAttribute` and `DynamoDbConverterAttribute`.
+- Separate analyzer package: `Franz.Common.DynamoDB.Generators`; the runtime provider has no Roslyn dependency.
+- The generator emits a public concrete `IDynamoDbDocumentSerializer<T>` implementation and direct typed attribute conversions.
+- Supported initial shapes: string, bool, integral and floating-point numeric values, decimal, Guid, UTC DateTime, DateTimeOffset, enums and byte arrays; nullable values/references; public constructor-bound immutable models; public writable/init-only members; explicit converters.
+- Missing required attributes, explicit NULL on required members, duplicate persisted names, unsupported member types, invalid converters and ambiguous constructors are compile-time/runtime contract errors as appropriate. Unsupported types do not silently disappear.
+- Generator diagnostics use stable FRZDDB001–FRZDDB008 identifiers.
+- Provider tests compile and exercise generated serializers; a separate generator test project validates unsupported shapes, duplicate names and constructor ambiguity. Both are registered in the solution and CI suite manifest.
+
+Nested documents, collection/list/dictionary/set mapping and explicit polymorphism remain DDB-06C scope. The generator is not yet a complete production serializer matrix, and no package-wide Native AOT claim is made by this checkpoint.
