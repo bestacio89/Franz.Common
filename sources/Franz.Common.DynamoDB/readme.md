@@ -8,7 +8,7 @@ Franz.Common.DynamoDB provides the AWS SDK V4 low-level DynamoDB client and stan
 
 ## Current capability boundary
 
-DDB-01 provides AWS SDK V4 client registration. DDB-02 adds a typed DynamoDB primary-key model and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. DDB-04 adds tenant-scoped base-table Query and authenticated pagination. DDB-05 adds version-aware native transactions and explicitly unconditional, non-atomic batch deletion. Secondary-index queries, table provisioning and generated mapping remain out of scope.
+DDB-01 provides AWS SDK V4 client registration. DDB-02 adds a typed DynamoDB primary-key model and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. DDB-04 adds tenant-scoped base-table Query and authenticated pagination. DDB-05 adds version-aware native transactions and explicitly unconditional, non-atomic batch deletion. DDB-06 has an approved design for optional DynamoDB-specific generated serializers and a narrowly scoped AWS SDK/client/serializer Native AOT smoke test; implementation and qualification are pending. Secondary-index queries, table provisioning and database-provider AOT remain out of scope.
 
 The package uses the AWS SDK low-level **IAmazonDynamoDB** client. It does not depend on Entity Framework Core, MongoDB, Azure Cosmos DB or Franz messaging packages.
 
@@ -172,7 +172,19 @@ Repository methods accept an application logical partition key and optional type
 - `DeleteAsync` requires the expected version.
 - Conditional replace/delete failures raise `DynamoDbConcurrencyException`. The provider does not claim to distinguish missing items from stale versions when DynamoDB's conditional failure does not provide that distinction.
 
-The provider reserves `__franz_version` and the configured primary-key attribute names. Serializers must not emit those attributes. Table creation, partial updates and source-generated mapping belong to later checkpoints. The serializer contract is explicit and application-owned; no runtime reflection mapping is performed by the provider.
+The provider reserves `__franz_version` and the configured primary-key attribute names. Serializers must not emit those attributes. Table creation and partial updates are outside the current provider contract. The serializer contract is explicit and application-owned; no runtime reflection mapping is performed by the provider.
+
+## Mapping and Native AOT roadmap (DDB-06)
+
+The approved DDB-06 design preserves `IDynamoDbDocumentSerializer<T>` as the single runtime serialization contract. Hand-written serializers remain fully supported and do not require analyzer registration.
+
+An optional `Franz.Common.DynamoDB.Generators` analyzer will generate implementations of that contract using compile-time symbol analysis and direct typed code. It will be DynamoDB-specific: the generic `Franz.Common.Mapping` object-to-object mapper will not acquire `AttributeValue`, table-key or persistence semantics. The runtime `Franz.Common.DynamoDB` package will not reference compiler tooling or the generator package. Generated and manual serializers will be interchangeable at the existing repository boundary.
+
+The initial generator will support only an explicitly documented set of CLR/DynamoDB attribute shapes. Unsupported or ambiguous mappings must produce compile-time diagnostics; no reflection fallback or lossy conversion is permitted. Repository-owned primary-key and `__franz_version` attributes remain outside serializer control.
+
+DDB-06 also adds a trimmed Native AOT smoke executable that validates the AWS SDK client registration and representative manual/generated serializer execution path. A successful smoke test qualifies only the exact exercised path. It does not establish package-wide database-provider AOT compatibility, and database AOT remains deferred.
+
+See [DynamoDB Provider Architecture](../../Docs/Architecture/dynamodb-provider.md) and the [DDB-06 architecture decision](../../Docs/Architecture/dynamodb-mapping-aot-decision.md) for the approved design, generator boundary, validation matrix and acceptance criteria.
 ## Native query and pagination (DDB-04)
 
 Use a typed sort-key condition and a host-provided continuation-token key provider to query one tenant-scoped base-table partition:
