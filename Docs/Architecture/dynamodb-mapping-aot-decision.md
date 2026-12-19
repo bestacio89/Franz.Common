@@ -34,6 +34,9 @@ The AWS SDK V4 low-level `IAmazonDynamoDB` client is the provider foundation. AO
 - Do not extend `Franz.Common.Mapping` with DynamoDB-specific `AttributeValue`, table-key or persistence behavior.
 - Keep the first supported CLR/DynamoDB type matrix intentionally bounded and documented.
 - Unsupported or ambiguous mappings must produce stable, actionable compiler diagnostics. No silent reflection fallback, lossy conversion or implicit serializer substitution is allowed.
+- Custom value conversion uses the runtime `IDynamoDbValueConverter<TValue>` contract in `Franz.Common.DynamoDB.Documents`. It converts one non-null value to and from one native `AttributeValue`; generated code invokes the concrete converter type directly.
+- Converter implementations must be deterministic, thread-safe, culture-independent and return non-null attribute values. Null semantics are owned by the generated document serializer, not delegated to converters.
+- The generator must validate converter type compatibility and construction accessibility at compile time. It must not discover or instantiate converters through runtime reflection.
 
 ### 3. Preserve the mapping layer boundary
 
