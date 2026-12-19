@@ -312,6 +312,10 @@ AWS contract tests must use an isolated account/role and unique resource namespa
 
 DDB-03 made no package-wide Native AOT claim. DDB-06's approved smoke app will qualify only the exact AWS SDK client registration and serializer execution path it exercises. A successful smoke publish does not establish database-provider AOT compatibility or guarantee arbitrary AWS SDK operations and consumer models are trim-safe. Database AOT remains explicitly deferred. Prefer manual or generated serialization metadata; keep the runtime provider independent of compiler tooling.
 
+## Decision record
+
+See [DDB-06 — DynamoDB Document Mapping and Native AOT Qualification](dynamodb-mapping-aot-decision.md) for the approved decision, rationale, consequences and acceptance criteria.
+
 ## References
 
 - [AWS SDK for .NET V4 dependency injection](https://docs.aws.amazon.com/sdk-for-net/v4/developer-guide/net-dg-config-netcore.html)
