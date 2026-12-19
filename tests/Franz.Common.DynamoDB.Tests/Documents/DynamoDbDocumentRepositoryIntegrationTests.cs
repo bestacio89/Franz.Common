@@ -5,6 +5,7 @@ using Amazon.Runtime;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using FluentAssertions;
+using Franz.Common.DynamoDB.Batch;
 using Franz.Common.DynamoDB.Documents;
 using Franz.Common.DynamoDB.Exceptions;
 using Franz.Common.DynamoDB.Extensions;
@@ -12,6 +13,7 @@ using Franz.Common.DynamoDB.Keys;
 using Franz.Common.DynamoDB.Repositories;
 using Franz.Common.DynamoDB.Queries;
 using Franz.Common.DynamoDB.Tenancy;
+using Franz.Common.DynamoDB.Transactions;
 using Franz.Common.MultiTenancy;
 using Franz.Common.MultiTenancy.Models;
 using Microsoft.Extensions.Configuration;
@@ -381,6 +383,94 @@ public sealed class DynamoDbDocumentRepositoryIntegrationTests : IAsyncLifetime
 
         result.Items.Select(item => item.Value.Name).Should().Equal("002", "003");
         result.Items.Should().OnlyContain(item => item.Key.PartitionKey.StartsWith("TENANT#", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TransactWriteAsync_CommitsCreateReplaceDeleteAndConditionCheckAtomically()
+    {
+        var repository = CreateRepository(Guid.NewGuid());
+        var replaceKey = DynamoDbKeyValue.FromString("ORDER#transaction-replace");
+        var deleteKey = DynamoDbKeyValue.FromString("ORDER#transaction-delete");
+        var checkKey = DynamoDbKeyValue.FromString("ORDER#transaction-check");
+        var createKey = DynamoDbKeyValue.FromString("ORDER#transaction-create");
+
+        await repository.CreateAsync("orders", replaceKey, new TestDocument("before"));
+        await repository.CreateAsync("orders", deleteKey, new TestDocument("delete-me"));
+        await repository.CreateAsync("orders", checkKey, new TestDocument("must-exist"));
+
+        await repository.TransactWriteAsync(new DynamoDbTransactionRequest<TestDocument>(
+        [
+            DynamoDbTransactionOperation<TestDocument>.Replace(
+                "orders", replaceKey, 1, new TestDocument("after")),
+            DynamoDbTransactionOperation<TestDocument>.Create(
+                "orders", createKey, new TestDocument("created")),
+            DynamoDbTransactionOperation<TestDocument>.Delete(
+                "orders", deleteKey, 1),
+            DynamoDbTransactionOperation<TestDocument>.ConditionCheck(
+                "orders",
+                checkKey,
+                "attribute_exists(#name)",
+                new Dictionary<string, string> { ["#name"] = "name" })
+        ]));
+
+        var replaced = await repository.GetAsync("orders", replaceKey, consistentRead: true);
+        var created = await repository.GetAsync("orders", createKey, consistentRead: true);
+        var deleted = await repository.GetAsync("orders", deleteKey, consistentRead: true);
+        var checkedDocument = await repository.GetAsync("orders", checkKey, consistentRead: true);
+
+        replaced!.Value.Name.Should().Be("after");
+        replaced.Version.Should().Be(2);
+        created!.Value.Name.Should().Be("created");
+        created.Version.Should().Be(1);
+        deleted.Should().BeNull();
+        checkedDocument!.Value.Name.Should().Be("must-exist");
+    }
+
+    [Fact]
+    public async Task TransactWriteAsync_RollsBackEveryActionWhenOneVersionConditionFails()
+    {
+        var repository = CreateRepository(Guid.NewGuid());
+        var existingKey = DynamoDbKeyValue.FromString("ORDER#transaction-stale");
+        var newKey = DynamoDbKeyValue.FromString("ORDER#transaction-rollback");
+        await repository.CreateAsync("orders", existingKey, new TestDocument("original"));
+
+        var request = new DynamoDbTransactionRequest<TestDocument>(
+        [
+            DynamoDbTransactionOperation<TestDocument>.Create(
+                "orders", newKey, new TestDocument("must-rollback")),
+            DynamoDbTransactionOperation<TestDocument>.Replace(
+                "orders", existingKey, 9, new TestDocument("stale-replacement"))
+        ]);
+
+        Func<Task> execute = () => repository.TransactWriteAsync(request);
+
+        await execute.Should().ThrowAsync<TransactionCanceledException>();
+        (await repository.GetAsync("orders", newKey, consistentRead: true)).Should().BeNull();
+        var existing = await repository.GetAsync("orders", existingKey, consistentRead: true);
+        existing!.Value.Name.Should().Be("original");
+        existing.Version.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task BatchDeleteAsync_DeletesRequestedItemsAndReportsCompleteExecution()
+    {
+        var repository = CreateRepository(Guid.NewGuid());
+        var firstKey = DynamoDbKeyValue.FromString("ORDER#batch-delete-one");
+        var secondKey = DynamoDbKeyValue.FromString("ORDER#batch-delete-two");
+        await repository.CreateAsync("orders", firstKey, new TestDocument("first"));
+        await repository.CreateAsync("orders", secondKey, new TestDocument("second"));
+
+        var result = await repository.BatchDeleteAsync(new DynamoDbBatchDeleteRequest(
+        [
+            new DynamoDbBatchDeleteOperation("orders", firstKey)
+        ]));
+
+        result.RequestedCount.Should().Be(1);
+        result.ProcessedCount.Should().Be(1);
+        result.IsComplete.Should().BeTrue();
+        result.UnprocessedOperations.Should().BeEmpty();
+        (await repository.GetAsync("orders", firstKey, consistentRead: true)).Should().BeNull();
+        (await repository.GetAsync("orders", secondKey, consistentRead: true)).Should().NotBeNull();
     }
 
     private DynamoDbDocumentRepository<TestDocument> CreateQueryRepository(Guid tenantId)
