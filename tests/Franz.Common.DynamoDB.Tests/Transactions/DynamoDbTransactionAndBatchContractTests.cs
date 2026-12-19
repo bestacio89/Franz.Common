@@ -202,7 +202,7 @@ public sealed class DynamoDbTransactionAndBatchContractTests
         client.TransactWriteItemsAsync(
             Arg.Any<TransactWriteItemsRequest>(),
             Arg.Any<CancellationToken>())
-            .Returns(_ => throw serviceException);
+            .Returns(_ => Task.FromException<TransactWriteItemsResponse>(serviceException));
 
         Func<Task> execute = () => repository.TransactWriteAsync(new DynamoDbTransactionRequest<TestDocument>(
         [
