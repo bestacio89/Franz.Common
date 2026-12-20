@@ -36,7 +36,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
     private static readonly DiagnosticDescriptor UnsupportedType = new(
         "FRZDDB004", "Unsupported DynamoDB property type",
-        "Property '{0}' uses unsupported type '{1}'. Add a supported converter or use a supported scalar type",
+        "Property '{0}' uses unsupported type '{1}'. Add a supported converter or use a supported scalar type.",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
     private static readonly DiagnosticDescriptor AmbiguousConstructor = new(
@@ -166,10 +166,9 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             return;
         }
 
-        var constructorProperties = selectedConstructor.Parameters
-            .Select(parameter => properties.First(property =>
-                string.Equals(property.Symbol.Name, parameter.Name, StringComparison.OrdinalIgnoreCase)))
-            .ToHashSet();
+        var constructorProperties = new HashSet<PropertyModel>(
+            selectedConstructor.Parameters.Select(parameter => properties.First(property =>
+                string.Equals(property.Symbol.Name, parameter.Name, StringComparison.OrdinalIgnoreCase))));
 
         foreach (var property in properties)
         {
