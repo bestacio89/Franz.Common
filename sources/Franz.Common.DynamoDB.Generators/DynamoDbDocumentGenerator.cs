@@ -441,6 +441,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         builder.AppendLine("    }");
         builder.AppendLine("    private static global::Amazon.DynamoDBv2.Model.AttributeValue WriteStringSet<T>(global::System.Collections.Generic.IEnumerable<T> values, global::System.Func<T, string> serialize)");
         builder.AppendLine("    {");
+        builder.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(values);");
         builder.AppendLine("        var items = new global::System.Collections.Generic.List<string>();");
         builder.AppendLine("        var unique = new global::System.Collections.Generic.HashSet<string>(global::System.StringComparer.Ordinal);");
         builder.AppendLine("        foreach (var value in values) { if (value is null) throw new global::System.ArgumentException(\"DynamoDB sets cannot contain null values.\", nameof(values)); var item = serialize(value); if (!unique.Add(item)) throw new global::System.ArgumentException(\"DynamoDB sets cannot contain duplicate values.\", nameof(values)); items.Add(item); }");
@@ -449,6 +450,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         builder.AppendLine("    }");
         builder.AppendLine("    private static global::Amazon.DynamoDBv2.Model.AttributeValue WriteNumberSet<T>(global::System.Collections.Generic.IEnumerable<T> values, global::System.Func<T, string> serialize)");
         builder.AppendLine("    {");
+        builder.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(values);");
         builder.AppendLine("        var items = new global::System.Collections.Generic.List<string>();");
         builder.AppendLine("        var unique = new global::System.Collections.Generic.HashSet<T>();");
         builder.AppendLine("        foreach (var value in values) { if (!unique.Add(value)) throw new global::System.ArgumentException(\"DynamoDB sets cannot contain duplicate values.\", nameof(values)); items.Add(serialize(value)); }");
@@ -457,6 +459,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         builder.AppendLine("    }");
         builder.AppendLine("    private static global::Amazon.DynamoDBv2.Model.AttributeValue WriteBinarySet(global::System.Collections.Generic.IEnumerable<byte[]> values)");
         builder.AppendLine("    {");
+        builder.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(values);");
         builder.AppendLine("        var items = new global::System.Collections.Generic.List<global::System.IO.MemoryStream>();");
         builder.AppendLine("        var unique = new global::System.Collections.Generic.HashSet<string>(global::System.StringComparer.Ordinal);");
         builder.AppendLine("        foreach (var value in values) { if (value is null) throw new global::System.ArgumentException(\"DynamoDB sets cannot contain null values.\", nameof(values)); var key = global::System.Convert.ToBase64String(value); if (!unique.Add(key)) throw new global::System.ArgumentException(\"DynamoDB sets cannot contain duplicate values.\", nameof(values)); items.Add(new global::System.IO.MemoryStream((byte[])value.Clone(), false)); }");
