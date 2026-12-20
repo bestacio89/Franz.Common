@@ -84,7 +84,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
     private static readonly DiagnosticDescriptor InvalidDerivedType = new(
         "FRZDDB013", "Invalid polymorphic DynamoDB derived type",
-        "Derived type '{0}' must be a public, top-level, non-abstract, non-generic DynamoDbDocument class implementing '{1}'.",
+        "Derived type '{0}' must be a public, top-level, sealed, non-abstract, non-generic DynamoDbDocument class implementing '{1}'.",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
     private static readonly DiagnosticDescriptor DuplicateDiscriminator = new(
@@ -297,8 +297,9 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
                 : null;
 
             if (derivedType is null || derivedType.TypeKind != TypeKind.Class
-                || derivedType.IsAbstract || derivedType.IsGenericType
+                || !derivedType.IsSealed || derivedType.IsAbstract || derivedType.IsGenericType
                 || derivedType.ContainingType is not null
+                || derivedType.BaseType is not null && derivedType.BaseType.SpecialType != SpecialType.System_Object
                 || derivedType.DeclaredAccessibility != Accessibility.Public
                 || !HasAttribute(derivedType, DocumentAttribute)
                 || !derivedType.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract, symbol)))
@@ -344,6 +345,13 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
         if (invalid || derivedTypes.Count == 0)
             return;
+
+        if (derivedTypes.Any(derived => ContainsRecursiveDocumentGraph(derived.Type)))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(RecursiveDocumentGraph,
+                symbol.Locations.FirstOrDefault(), symbol.ToDisplayString()));
+            return;
+        }
 
         var typeName = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var ns = symbol.ContainingNamespace.IsGlobalNamespace ? null : symbol.ContainingNamespace.ToDisplayString();
