@@ -1,0 +1,449 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
+
+namespace Franz.Common.DynamoDB.Generators;
+
+[Generator]
+public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
+{
+    private const string DocumentAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbDocumentAttribute";
+    private const string PropertyNameAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbPropertyNameAttribute";
+    private const string IgnoreAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbIgnoreAttribute";
+    private const string RequiredAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbRequiredAttribute";
+    private const string ConverterAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbConverterAttribute";
+
+    private static readonly DiagnosticDescriptor InvalidTarget = new(
+        "FRZDDB001", "Invalid DynamoDB document target",
+        "DynamoDB document '{0}' must be a non-static, non-generic, top-level public class or record",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor UnsupportedMember = new(
+        "FRZDDB002", "Unsupported inherited DynamoDB document shape",
+        "Document '{0}' inherits members from '{1}', which is not supported by this generator checkpoint",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor DuplicateName = new(
+        "FRZDDB003", "Duplicate DynamoDB attribute name",
+        "More than one persisted property maps to DynamoDB attribute '{0}'",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor UnsupportedType = new(
+        "FRZDDB004", "Unsupported DynamoDB property type",
+        "Property '{0}' uses unsupported type '{1}'. Add a supported converter or use a supported scalar type.",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor AmbiguousConstructor = new(
+        "FRZDDB005", "Ambiguous DynamoDB constructor",
+        "Document '{0}' has more than one eligible public constructor",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor MissingConstructor = new(
+        "FRZDDB006", "Missing DynamoDB constructor",
+        "Document '{0}' must expose a public parameterless constructor or exactly one public constructor whose parameters bind to persisted properties",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor InvalidConverter = new(
+        "FRZDDB007", "Invalid DynamoDB value converter",
+        "Converter '{0}' must be a concrete accessible type implementing IDynamoDbValueConverter<{1}> and have a public parameterless constructor",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor InaccessibleMember = new(
+        "FRZDDB008", "Inaccessible DynamoDB document member",
+        "Persisted property '{0}' must be public, non-static, non-indexed, readable and writable or constructor-bound",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    public void Initialize(IncrementalGeneratorInitializationContext context)
+    {
+        var documents = context.SyntaxProvider.ForAttributeWithMetadataName(
+            DocumentAttribute,
+            static (node, _) => node is ClassDeclarationSyntax or RecordDeclarationSyntax,
+            static (syntaxContext, _) => (INamedTypeSymbol)syntaxContext.TargetSymbol);
+
+        context.RegisterSourceOutput(documents, static (productionContext, symbol) =>
+            Generate(productionContext, symbol));
+    }
+
+    private static void Generate(SourceProductionContext context, INamedTypeSymbol symbol)
+    {
+        if (symbol.IsStatic || symbol.IsGenericType || symbol.ContainingType is not null
+            || symbol.TypeKind != TypeKind.Class || symbol.DeclaredAccessibility != Accessibility.Public)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(InvalidTarget, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString()));
+            return;
+        }
+
+        if (symbol.BaseType is not null && symbol.BaseType.SpecialType != SpecialType.System_Object)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(UnsupportedMember, symbol.Locations.FirstOrDefault(),
+                symbol.ToDisplayString(), symbol.BaseType.ToDisplayString()));
+            return;
+        }
+
+        var properties = new List<PropertyModel>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var hasErrors = false;
+        foreach (var property in symbol.GetMembers().OfType<IPropertySymbol>())
+        {
+            if (HasAttribute(property, IgnoreAttribute))
+                continue;
+
+            if (property.IsStatic || property.IsIndexer || property.DeclaredAccessibility != Accessibility.Public
+                || property.GetMethod?.DeclaredAccessibility != Accessibility.Public)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InaccessibleMember, property.Locations.FirstOrDefault(), property.Name));
+                hasErrors = true;
+                continue;
+            }
+
+            var persistedName = GetStringArgument(property, PropertyNameAttribute) ?? property.Name;
+            if (!names.Add(persistedName))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(DuplicateName, property.Locations.FirstOrDefault(), persistedName));
+                hasErrors = true;
+                continue;
+            }
+
+            var converter = GetTypeArgument(property, ConverterAttribute);
+            if (converter is not null && !IsValidConverter(converter, property.Type))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InvalidConverter, property.Locations.FirstOrDefault(),
+                    converter.ToDisplayString(), property.Type.ToDisplayString()));
+                hasErrors = true;
+                continue;
+            }
+
+            if (converter is null && !IsSupported(property.Type))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(UnsupportedType, property.Locations.FirstOrDefault(),
+                    property.Name, property.Type.ToDisplayString()));
+                hasErrors = true;
+                continue;
+            }
+
+            properties.Add(new PropertyModel(property, persistedName, HasAttribute(property, RequiredAttribute), converter));
+        }
+
+        if (context.CancellationToken.IsCancellationRequested)
+            return;
+
+        var constructors = symbol.InstanceConstructors
+            .Where(ctor => ctor.DeclaredAccessibility == Accessibility.Public && !ctor.IsStatic)
+            .ToArray();
+        var parameterless = constructors.FirstOrDefault(ctor => ctor.Parameters.Length == 0);
+        var eligible = constructors.Where(ctor => ctor.Parameters.Length > 0
+            && ctor.Parameters.All(parameter => properties.Any(property =>
+                string.Equals(property.Symbol.Name, parameter.Name, StringComparison.OrdinalIgnoreCase)
+                && SymbolEqualityComparer.Default.Equals(property.Symbol.Type, parameter.Type)))).ToArray();
+
+        IMethodSymbol? selectedConstructor = parameterless;
+        if (parameterless is null)
+        {
+            if (eligible.Length > 1)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(AmbiguousConstructor, symbol.Locations.FirstOrDefault(), symbol.Name));
+                return;
+            }
+
+            if (eligible.Length == 1)
+                selectedConstructor = eligible[0];
+        }
+        else if (eligible.Length > 0)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(AmbiguousConstructor, symbol.Locations.FirstOrDefault(), symbol.Name));
+            return;
+        }
+
+        if (selectedConstructor is null)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(MissingConstructor, symbol.Locations.FirstOrDefault(), symbol.Name));
+            return;
+        }
+
+        var constructorProperties = new HashSet<PropertyModel>(
+            selectedConstructor.Parameters.Select(parameter => properties.First(property =>
+                string.Equals(property.Symbol.Name, parameter.Name, StringComparison.OrdinalIgnoreCase))));
+
+        foreach (var property in properties)
+        {
+            if (!constructorProperties.Contains(property)
+                && (property.Symbol.SetMethod is null || property.Symbol.SetMethod.DeclaredAccessibility != Accessibility.Public))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InaccessibleMember, property.Symbol.Locations.FirstOrDefault(), property.Symbol.Name));
+                return;
+            }
+        }
+
+        if (hasErrors)
+            return;
+
+        var source = Emit(symbol, properties, selectedConstructor, constructorProperties);
+        context.AddSource(symbol.Name + ".DynamoDbSerializer.g.cs", SourceText.From(source, Encoding.UTF8));
+    }
+
+    private static string Emit(INamedTypeSymbol symbol, IReadOnlyList<PropertyModel> properties,
+        IMethodSymbol constructor, HashSet<PropertyModel> constructorProperties)
+    {
+        var typeName = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var ns = symbol.ContainingNamespace.IsGlobalNamespace ? null : symbol.ContainingNamespace.ToDisplayString();
+        var serializerName = symbol.Name + "DynamoDbDocumentSerializer";
+        var builder = new StringBuilder();
+        builder.AppendLine("// <auto-generated/>");
+        builder.AppendLine("#nullable enable");
+        if (ns is not null) builder.Append("namespace ").Append(ns).AppendLine(";");
+        builder.Append("public sealed class ").Append(serializerName)
+            .Append(" : global::Franz.Common.DynamoDB.Documents.IDynamoDbDocumentSerializer<")
+            .Append(typeName).AppendLine(">");
+        builder.AppendLine("{");
+        foreach (var property in properties.Where(property => property.Converter is not null))
+        {
+            builder.Append("    private readonly ").Append(property.Converter!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                .Append(" _converter_").Append(Safe(property.Symbol.Name)).Append(" = new ")
+                .Append(property.Converter.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).AppendLine("();");
+        }
+
+        builder.Append("    public global::System.Collections.Generic.Dictionary<string, global::Amazon.DynamoDBv2.Model.AttributeValue> Serialize(")
+            .Append(typeName).AppendLine(" value)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(value);");
+        builder.AppendLine("        var attributes = new global::System.Collections.Generic.Dictionary<string, global::Amazon.DynamoDBv2.Model.AttributeValue>(global::System.StringComparer.Ordinal);");
+        foreach (var property in properties)
+        {
+            var member = "value." + Escape(property.Symbol.Name);
+            var nullableValue = property.Symbol.Type is INamedTypeSymbol nullableType
+                && nullableType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+            var nullableReference = property.Symbol.Type.IsReferenceType
+                && property.Symbol.NullableAnnotation == NullableAnnotation.Annotated;
+            var nullable = nullableValue || nullableReference;
+            var serializedExpression = nullableValue ? member + ".Value" : member;
+            builder.Append("        attributes[").Append(Literal(property.Name)).Append("] = ");
+            if (property.Converter is not null)
+            {
+                if (nullable)
+                {
+                    builder.Append(member).Append(" is null ? new global::Amazon.DynamoDBv2.Model.AttributeValue { NULL = true } : ")
+                        .Append("((global::Franz.Common.DynamoDB.Documents.IDynamoDbValueConverter<")
+                        .Append(property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                        .Append(">)_converter_").Append(Safe(property.Symbol.Name)).Append(").ToAttributeValue(").Append(member).AppendLine(");");
+                }
+                else
+                {
+                    builder.Append("((global::Franz.Common.DynamoDB.Documents.IDynamoDbValueConverter<")
+                        .Append(property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                        .Append(">)_converter_").Append(Safe(property.Symbol.Name)).Append(").ToAttributeValue(").Append(member).AppendLine(");");
+                }
+            }
+            else if (nullable)
+            {
+                builder.Append(member).Append(" is null ? new global::Amazon.DynamoDBv2.Model.AttributeValue { NULL = true } : ")
+                    .Append(ToAttribute(property.Symbol.Type, serializedExpression)).AppendLine(";");
+            }
+            else
+            {
+                builder.Append(ToAttribute(property.Symbol.Type, member)).AppendLine(";");
+            }
+        }
+        builder.AppendLine("        return attributes;");
+        builder.AppendLine("    }");
+        builder.Append("    public ").Append(typeName)
+            .AppendLine(" Deserialize(global::System.Collections.Generic.IReadOnlyDictionary<string, global::Amazon.DynamoDBv2.Model.AttributeValue> attributes)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(attributes);");
+        foreach (var property in properties)
+        {
+            var local = "value_" + Safe(property.Symbol.Name);
+            builder.Append("        ").Append(property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                .Append(' ').Append(local).AppendLine(" = default!;");
+            builder.Append("        if (!attributes.TryGetValue(").Append(Literal(property.Name)).Append(", out var attribute_")
+                .Append(Safe(property.Symbol.Name)).AppendLine("))");
+            builder.AppendLine("        {");
+            if (property.Required)
+                builder.Append("            throw new global::System.FormatException(").Append(Literal("Required DynamoDB attribute '" + property.Name + "' is missing.")).AppendLine(");");
+            builder.AppendLine("        }");
+            builder.AppendLine("        else");
+            builder.AppendLine("        {");
+            if (property.Required)
+                builder.Append("            if (attribute_").Append(Safe(property.Symbol.Name)).Append(".NULL == true) throw new global::System.FormatException(")
+                    .Append(Literal("Required DynamoDB attribute '" + property.Name + "' cannot be NULL.")).AppendLine(");");
+            builder.Append("            ").Append(local).Append(" = ");
+            if (property.Converter is not null)
+            {
+                if (property.Symbol.NullableAnnotation == NullableAnnotation.Annotated
+                    || property.Symbol.Type is INamedTypeSymbol converterNullable && converterNullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+                {
+                    builder.Append("attribute_").Append(Safe(property.Symbol.Name)).Append(".NULL == true ? default : ");
+                }
+                builder.Append("((global::Franz.Common.DynamoDB.Documents.IDynamoDbValueConverter<")
+                    .Append(property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                    .Append(">)_converter_").Append(Safe(property.Symbol.Name)).Append(").FromAttributeValue(attribute_")
+                    .Append(Safe(property.Symbol.Name)).AppendLine(");");
+            }
+            else
+            {
+                builder.Append(FromAttribute(property.Symbol.Type, "attribute_" + Safe(property.Symbol.Name), property.Required)).AppendLine(";");
+            }
+            builder.AppendLine("        }");
+        }
+
+        var arguments = constructor.Parameters.Select(parameter =>
+            "value_" + Safe(properties.First(property => string.Equals(property.Symbol.Name, parameter.Name, StringComparison.OrdinalIgnoreCase)).Symbol.Name));
+        var remainingProperties = properties.Where(property => !constructorProperties.Contains(property)).ToArray();
+        builder.Append("        var result = new ").Append(typeName).Append('(').Append(string.Join(", ", arguments)).Append(')');
+        if (remainingProperties.Length > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("        {");
+            foreach (var property in remainingProperties)
+                builder.Append("            ").Append(Escape(property.Symbol.Name)).Append(" = value_").Append(Safe(property.Symbol.Name)).AppendLine(",");
+            builder.AppendLine("        };");
+        }
+        else
+        {
+            builder.AppendLine(";");
+        }
+        builder.AppendLine("        return result;");
+        builder.AppendLine("    }");
+        builder.AppendLine("}");
+        return builder.ToString();
+    }
+
+    private static string ToAttribute(ITypeSymbol type, string expression)
+    {
+        var actual = NullableUnderlying(type);
+        if (actual.SpecialType == SpecialType.System_Single)
+            return "new global::Amazon.DynamoDBv2.Model.AttributeValue { N = global::System.Single.IsFinite(" + expression + ") ? " + expression + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture) : throw new global::System.ArgumentOutOfRangeException(\"value\", \"DynamoDB numbers must be finite.\") }";
+        if (actual.SpecialType == SpecialType.System_Double)
+            return "new global::Amazon.DynamoDBv2.Model.AttributeValue { N = global::System.Double.IsFinite(" + expression + ") ? " + expression + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture) : throw new global::System.ArgumentOutOfRangeException(\"value\", \"DynamoDB numbers must be finite.\") }";
+
+        var code = actual.SpecialType switch
+        {
+            SpecialType.System_String => "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + " }",
+            SpecialType.System_Boolean => "new global::Amazon.DynamoDBv2.Model.AttributeValue { BOOL = " + expression + " }",
+            SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16
+                or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
+                or SpecialType.System_Decimal
+                => "new global::Amazon.DynamoDBv2.Model.AttributeValue { N = " + expression + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture) }",
+            _ => null
+        };
+        if (code is not null) return code;
+        var name = actual.ToDisplayString();
+        if (IsByteArray(actual)) return "new global::Amazon.DynamoDBv2.Model.AttributeValue { B = new global::System.IO.MemoryStream((byte[])" + expression + ".Clone(), false) }";
+        if (name == "System.Guid") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToString(\"D\") }";
+        if (name == "System.DateTime") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = (" + expression + ".Kind == global::System.DateTimeKind.Utc ? " + expression + " : throw new global::System.ArgumentException(\"DynamoDB DateTime values must have DateTimeKind.Utc.\")).ToString(\"O\", global::System.Globalization.CultureInfo.InvariantCulture) }";
+        if (name == "System.DateTimeOffset") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToUniversalTime().ToString(\"O\", global::System.Globalization.CultureInfo.InvariantCulture) }";
+        if (actual.TypeKind == TypeKind.Enum) return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToString() }";
+        return "throw new global::System.NotSupportedException()";
+    }
+
+    private static string FromAttribute(ITypeSymbol type, string attribute, bool required)
+    {
+        var actual = NullableUnderlying(type);
+        var nullable = !SymbolEqualityComparer.Default.Equals(actual, type)
+            || (type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.Annotated);
+        var field = actual.SpecialType == SpecialType.System_String ? "S"
+            : actual.SpecialType == SpecialType.System_Boolean ? "BOOL"
+            : IsNumeric(actual) ? "N"
+            : IsByteArray(actual) ? "B"
+            : "S";
+        var conversion = actual.SpecialType switch
+        {
+            SpecialType.System_String => attribute + ".S",
+            SpecialType.System_Boolean => attribute + ".BOOL ?? throw new global::System.FormatException(\"Expected DynamoDB BOOL attribute.\")",
+            SpecialType.System_Byte => "byte.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_SByte => "sbyte.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Int16 => "short.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_UInt16 => "ushort.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Int32 => "int.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_UInt32 => "uint.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Int64 => "long.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_UInt64 => "ulong.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Decimal => "decimal.Parse(" + attribute + ".N!, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Single => "global::System.Single.Parse(" + attribute + ".N!, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture) is var parsedSingle && global::System.Single.IsFinite(parsedSingle) ? parsedSingle : throw new global::System.FormatException(\"DynamoDB numeric value is outside the finite Single range.\")",
+            SpecialType.System_Double => "global::System.Double.Parse(" + attribute + ".N!, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture) is var parsedDouble && global::System.Double.IsFinite(parsedDouble) ? parsedDouble : throw new global::System.FormatException(\"DynamoDB numeric value is outside the finite Double range.\")",
+            _ => null
+        };
+        if (actual.ToDisplayString() == "System.Guid") conversion = "global::System.Guid.ParseExact(" + attribute + ".S!, \"D\")";
+        if (actual.ToDisplayString() == "System.DateTime") conversion = "global::System.DateTime.Parse(" + attribute + ".S!, global::System.Globalization.CultureInfo.InvariantCulture, global::System.Globalization.DateTimeStyles.RoundtripKind)";
+        if (actual.ToDisplayString() == "System.DateTimeOffset") conversion = "global::System.DateTimeOffset.Parse(" + attribute + ".S!, global::System.Globalization.CultureInfo.InvariantCulture, global::System.Globalization.DateTimeStyles.RoundtripKind)";
+        if (actual.TypeKind == TypeKind.Enum) conversion = "global::System.Enum.Parse<" + actual.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(" + attribute + ".S!, false)";
+        if (IsByteArray(actual)) conversion = attribute + ".B is null ? throw new global::System.FormatException(\"Expected DynamoDB Binary attribute.\") : " + attribute + ".B.ToArray()";
+        if (conversion is null) return "throw new global::System.NotSupportedException()";
+        var guard = field == "BOOL" ? attribute + ".BOOL.HasValue" : field == "B" ? attribute + ".B is not null" : attribute + "." + field + " is not null";
+        var result = "(" + guard + " ? " + conversion + " : throw new global::System.FormatException(\"DynamoDB attribute has an unexpected or missing type.\") )";
+        return nullable
+            ? "(" + attribute + ".NULL == true ? default : " + result + ")"
+            : result;
+    }
+
+    private static bool IsSupported(ITypeSymbol type)
+    {
+        var actual = NullableUnderlying(type);
+        return actual.SpecialType is SpecialType.System_String or SpecialType.System_Boolean or SpecialType.System_Byte
+            or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32
+            or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Decimal
+            or SpecialType.System_Single or SpecialType.System_Double
+            || actual.TypeKind == TypeKind.Enum
+            || IsByteArray(actual)
+            || actual.ToDisplayString() is "System.Guid" or "System.DateTime" or "System.DateTimeOffset";
+    }
+
+    private static bool IsByteArray(ITypeSymbol type)
+        => type is IArrayTypeSymbol array && array.Rank == 1 && array.ElementType.SpecialType == SpecialType.System_Byte;
+
+    private static bool IsNumeric(ITypeSymbol type) => type.SpecialType is SpecialType.System_Byte or SpecialType.System_SByte
+        or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32
+        or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Decimal or SpecialType.System_Single
+        or SpecialType.System_Double;
+
+    private static ITypeSymbol NullableUnderlying(ITypeSymbol type)
+        => type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+            ? named.TypeArguments[0] : type;
+
+    private static bool IsValidConverter(INamedTypeSymbol converter, ITypeSymbol propertyType)
+        => converter.DeclaredAccessibility == Accessibility.Public && !converter.IsAbstract && converter.TypeKind == TypeKind.Class
+            && converter.InstanceConstructors.Any(ctor => ctor.Parameters.Length == 0 && ctor.DeclaredAccessibility == Accessibility.Public)
+            && converter.AllInterfaces.Any(contract => contract.OriginalDefinition.ToDisplayString()
+                == "Franz.Common.DynamoDB.Documents.IDynamoDbValueConverter<TValue>"
+                && SymbolEqualityComparer.Default.Equals(contract.TypeArguments[0], propertyType));
+
+    private static bool HasAttribute(ISymbol symbol, string metadataName)
+        => symbol.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == metadataName);
+
+    private static string? GetStringArgument(ISymbol symbol, string metadataName)
+        => symbol.GetAttributes().FirstOrDefault(attribute => attribute.AttributeClass?.ToDisplayString() == metadataName)
+            ?.ConstructorArguments.FirstOrDefault().Value as string;
+
+    private static INamedTypeSymbol? GetTypeArgument(ISymbol symbol, string metadataName)
+        => symbol.GetAttributes().FirstOrDefault(attribute => attribute.AttributeClass?.ToDisplayString() == metadataName)
+            ?.ConstructorArguments.FirstOrDefault().Value as INamedTypeSymbol;
+
+    private static string Safe(string value)
+        => new string(value.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray());
+
+    private static string Escape(string value)
+        => SyntaxFacts.GetKeywordKind(value) == SyntaxKind.None ? value : "@" + value;
+
+    private static string Literal(string value)
+        => SymbolDisplay.FormatLiteral(value, true);
+
+    private sealed class PropertyModel
+    {
+        public PropertyModel(IPropertySymbol symbol, string name, bool required, INamedTypeSymbol? converter)
+        {
+            Symbol = symbol;
+            Name = name;
+            Required = required;
+            Converter = converter;
+        }
+        public IPropertySymbol Symbol { get; }
+        public string Name { get; }
+        public bool Required { get; }
+        public INamedTypeSymbol? Converter { get; }
+    }
+}
