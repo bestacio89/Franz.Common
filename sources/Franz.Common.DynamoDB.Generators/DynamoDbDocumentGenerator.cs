@@ -18,6 +18,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
     private const string IgnoreAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbIgnoreAttribute";
     private const string RequiredAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbRequiredAttribute";
     private const string ConverterAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbConverterAttribute";
+    private const string SetAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbSetAttribute";
 
     private static readonly DiagnosticDescriptor InvalidTarget = new(
         "FRZDDB001", "Invalid DynamoDB document target",
@@ -57,6 +58,11 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor InaccessibleMember = new(
         "FRZDDB008", "Inaccessible DynamoDB document member",
         "Persisted property '{0}' must be public, non-static, non-indexed, readable and writable or constructor-bound",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor UnsupportedSetMetadata = new(
+        "FRZDDB009", "Unsupported DynamoDB set metadata",
+        "Property '{0}' declares DynamoDbSet, but explicit DynamoDB set serialization is not part of the current generator checkpoint",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -106,6 +112,14 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             if (!names.Add(persistedName))
             {
                 context.ReportDiagnostic(Diagnostic.Create(DuplicateName, property.Locations.FirstOrDefault(), persistedName));
+                hasErrors = true;
+                continue;
+            }
+
+            if (HasAttribute(property, SetAttribute))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(UnsupportedSetMetadata,
+                    property.Locations.FirstOrDefault(), property.Name));
                 hasErrors = true;
                 continue;
             }
@@ -242,7 +256,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             else if (nullable)
             {
                 builder.Append(member).Append(" is null ? new global::Amazon.DynamoDBv2.Model.AttributeValue { NULL = true } : ")
-                    .Append(ToAttribute(property.Symbol.Type, serializedExpression)).AppendLine(";");
+                    .Append(ToAttributeForProperty(property, serializedExpression)).AppendLine(";");
             }
             else
             {
@@ -286,7 +300,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             }
             else
             {
-                builder.Append(FromAttribute(property.Symbol.Type, "attribute_" + Safe(property.Symbol.Name), property.Required)).AppendLine(";");
+                builder.Append(FromAttributeForProperty(property, "attribute_" + Safe(property.Symbol.Name))).AppendLine(";");
             }
             builder.AppendLine("        }");
         }
@@ -377,11 +391,128 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         var guard = field == "BOOL" ? attribute + ".BOOL.HasValue" : field == "B" ? attribute + ".B is not null" : attribute + "." + field + " is not null";
         var result = "(" + guard + " ? " + conversion + " : throw new global::System.FormatException(\"DynamoDB attribute has an unexpected or missing type.\") )";
         return nullable
-            ? "(" + attribute + ".NULL == true ? default : " + result + ")"
+            ? "(" + attribute + ".NULL == true ? default("
+                + type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ") : " + result + ")"
             : result;
     }
 
-    private static bool IsSupported(ITypeSymbol type)
+    private static string ToAttributeForProperty(PropertyModel property, string expression)
+    {
+        if (!TryGetCollectionShape(property.Symbol.Type, out var kind, out var elementType))
+            return ToAttribute(property.Symbol.Type, expression);
+
+        if (kind == CollectionKind.Dictionary)
+        {
+            var pair = "entry_" + Safe(property.Symbol.Name);
+            var valueExpression = ToElementAttribute(elementType, pair + ".Value");
+            return "new global::Amazon.DynamoDBv2.Model.AttributeValue { M = global::System.Linq.Enumerable.ToDictionary("
+                + expression + ", " + pair + " => " + pair + ".Key, " + pair + " => " + valueExpression
+                + ", global::System.StringComparer.Ordinal) }";
+        }
+
+        var item = "item_" + Safe(property.Symbol.Name);
+        var itemAttribute = ToElementAttribute(elementType, item);
+        var materializer = kind == CollectionKind.Array ? "ToArray" : "ToList";
+        return "new global::Amazon.DynamoDBv2.Model.AttributeValue { L = global::System.Linq.Enumerable."
+            + materializer + "(global::System.Linq.Enumerable.Select(" + expression + ", " + item
+            + " => " + itemAttribute + ")) }";
+    }
+
+    private static string ToElementAttribute(ITypeSymbol type, string expression)
+    {
+        var nullableValue = type is INamedTypeSymbol named
+            && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+        var nullableReference = type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.Annotated;
+        if (nullableValue)
+            return expression + ".HasValue ? " + ToAttribute(type, expression + ".Value")
+                + " : new global::Amazon.DynamoDBv2.Model.AttributeValue { NULL = true }";
+        if (nullableReference)
+            return expression + " is null ? new global::Amazon.DynamoDBv2.Model.AttributeValue { NULL = true } : "
+                + ToAttribute(type, expression);
+        return ToAttribute(type, expression);
+    }
+
+    private static string FromAttributeForProperty(PropertyModel property, string attribute)
+    {
+        if (!TryGetCollectionShape(property.Symbol.Type, out var kind, out var elementType))
+            return FromAttribute(property.Symbol.Type, attribute, property.Required);
+
+        string expression;
+        if (kind == CollectionKind.Dictionary)
+        {
+            var pair = "entry_" + Safe(property.Symbol.Name);
+            expression = "new global::System.Collections.Generic.Dictionary<string, "
+                + elementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+                + ">(global::System.Linq.Enumerable.ToDictionary("
+                + attribute + ".M ?? throw new global::System.FormatException(\"Expected DynamoDB map attribute.\"), "
+                + pair + " => " + pair + ".Key, " + pair + " => "
+                + FromAttribute(elementType, pair + ".Value", false)
+                + ", global::System.StringComparer.Ordinal))";
+        }
+        else
+        {
+            var item = "item_" + Safe(property.Symbol.Name);
+            var materializer = kind == CollectionKind.Array ? "ToArray" : "ToList";
+            expression = "global::System.Linq.Enumerable." + materializer
+                + "(global::System.Linq.Enumerable.Select("
+                + attribute + ".L ?? throw new global::System.FormatException(\"Expected DynamoDB list attribute.\"), "
+                + item + " => " + FromAttribute(elementType, item, false) + "))";
+        }
+
+        var nullableContainer = property.Symbol.Type.IsReferenceType
+            && property.Symbol.Type.NullableAnnotation == NullableAnnotation.Annotated;
+        return nullableContainer
+            ? "(" + attribute + ".NULL == true ? default("
+                + property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ") : " + expression + ")"
+            : expression;
+    }
+
+    private static bool TryGetCollectionShape(ITypeSymbol type, out CollectionKind kind, out ITypeSymbol elementType)
+    {
+        if (type is IArrayTypeSymbol array && array.Rank == 1 && !IsByteArray(array))
+        {
+            kind = CollectionKind.Array;
+            elementType = array.ElementType;
+            return IsSupportedScalar(elementType);
+        }
+
+        if (type is not INamedTypeSymbol named || named.TypeArguments.Length is not (1 or 2))
+        {
+            kind = CollectionKind.None;
+            elementType = type;
+            return false;
+        }
+
+        var definition = named.OriginalDefinition.ToDisplayString();
+        if (named.TypeArguments.Length == 2 && named.TypeArguments[0].SpecialType == SpecialType.System_String
+            && definition is "System.Collections.Generic.Dictionary<TKey, TValue>"
+                or "System.Collections.Generic.IDictionary<TKey, TValue>"
+                or "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>")
+        {
+            kind = CollectionKind.Dictionary;
+            elementType = named.TypeArguments[1];
+            return IsSupportedScalar(elementType);
+        }
+
+        if (named.TypeArguments.Length == 1 && definition is
+            "System.Collections.Generic.List<T>"
+            or "System.Collections.Generic.IList<T>"
+            or "System.Collections.Generic.ICollection<T>"
+            or "System.Collections.Generic.IReadOnlyList<T>"
+            or "System.Collections.Generic.IReadOnlyCollection<T>"
+            or "System.Collections.Generic.IEnumerable<T>")
+        {
+            kind = CollectionKind.List;
+            elementType = named.TypeArguments[0];
+            return IsSupportedScalar(elementType);
+        }
+
+        kind = CollectionKind.None;
+        elementType = type;
+        return false;
+    }
+
+    private static bool IsSupportedScalar(ITypeSymbol type)
     {
         var actual = NullableUnderlying(type);
         return actual.SpecialType is SpecialType.System_String or SpecialType.System_Boolean or SpecialType.System_Byte
@@ -392,6 +523,9 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             || IsByteArray(actual)
             || actual.ToDisplayString() is "System.Guid" or "System.DateTime" or "System.DateTimeOffset";
     }
+
+    private static bool IsSupported(ITypeSymbol type)
+        => IsSupportedScalar(type) || TryGetCollectionShape(type, out _, out _);
 
     private static bool IsByteArray(ITypeSymbol type)
         => type is IArrayTypeSymbol array && array.Rank == 1 && array.ElementType.SpecialType == SpecialType.System_Byte;
@@ -431,6 +565,14 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
     private static string Literal(string value)
         => SymbolDisplay.FormatLiteral(value, true);
+
+    private enum CollectionKind
+    {
+        None,
+        Array,
+        List,
+        Dictionary
+    }
 
     private sealed class PropertyModel
     {

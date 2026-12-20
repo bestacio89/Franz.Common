@@ -115,7 +115,7 @@ DDB-06B introduces the first generated serializer baseline:
 - Generator diagnostics use stable FRZDDB001–FRZDDB008 identifiers.
 - Provider tests compile and exercise generated serializers; a separate generator test project validates unsupported shapes, duplicate names and constructor ambiguity. Both are registered in the solution and CI suite manifest.
 
-DDB-06C expands the serializer model to nested documents, ordered collections, dictionaries, explicit sets and closed interface-based polymorphism. The runtime metadata contracts are introduced as a separate foundation before generator support is enabled. The generator is not yet a complete production serializer matrix, and no package-wide Native AOT claim is made by this checkpoint.
+DDB-06C adds generated ordered array/list and string-keyed dictionary serialization using native DynamoDB L and M attributes. Null containers remain distinct from empty collections; nullable elements are represented as DynamoDB NULL. Only explicitly supported collection interfaces and scalar element types are accepted. Nested documents, explicit sets and closed interface polymorphism remain subsequent DDB-06C checkpoints. No package-wide Native AOT claim is made.
 
 ### DDB-06C — composite document metadata contracts
 
@@ -126,3 +126,18 @@ The runtime metadata surface now includes:
 - Repeatable `[DynamoDbDerivedType(typeof(...), "value")]` declarations to define the closed set of permitted concrete document implementations and stable discriminator values.
 
 These attributes are declarations only. They do not activate reflection-based serialization or imply that the generator already supports the associated shapes. The generator must validate the complete closed type graph and emit direct typed dispatch before these declarations are considered operational.
+
+
+### DDB-06C — ordered collections and dictionaries
+
+The generator now recognizes one-dimensional arrays (excluding `byte[]`, which retains binary B semantics), `List<T>`, `IList<T>`, `ICollection<T>`, `IReadOnlyList<T>`, `IReadOnlyCollection<T>`, `IEnumerable<T>`, `Dictionary<string,T>`, `IDictionary<string,T>` and `IReadOnlyDictionary<string,T>`, when their element/value type is a supported scalar or explicitly supported nullable scalar.
+
+- Ordered collections serialize to DynamoDB `L`; deserialization materializes arrays or `List<T>` assignable to the declared collection contract.
+- String-keyed dictionaries serialize to DynamoDB `M`; deserialization materializes `Dictionary<string,T>`.
+- Null collection references serialize as DynamoDB `NULL`; empty lists and maps serialize as empty `L` and `M`, preserving their distinction.
+- Nullable scalar elements/values serialize as DynamoDB `NULL`; missing attributes remain distinct from explicit null.
+- Custom collection implementations, multidimensional arrays, non-string dictionary keys, sets and nested document values remain unsupported and produce compile-time diagnostics rather than reflection fallback.
+- `[DynamoDbSet]` is explicitly rejected until the set-specific checkpoint adds SS/NS/BS semantics.
+- The generator emits direct LINQ operations over statically known generic types; it does not use reflection or runtime type discovery.
+
+Validation includes generated serializer round trips for arrays, lists, dictionaries, nullable elements, empty collections and null containers, plus a diagnostic test proving unsupported collection implementations are rejected.

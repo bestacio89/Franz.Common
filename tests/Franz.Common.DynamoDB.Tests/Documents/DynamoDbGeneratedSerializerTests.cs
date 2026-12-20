@@ -27,6 +27,20 @@ public sealed class GeneratedOrderDocument
     public double Score { get; init; }
 }
 
+[DynamoDbDocument]
+public sealed class GeneratedCompositeCollectionsDocument
+{
+    public GeneratedCompositeCollectionsDocument()
+    {
+    }
+
+    public List<string> Tags { get; init; } = [];
+    public int[] Scores { get; init; } = [];
+    public Dictionary<string, string?> Metadata { get; init; } = new(StringComparer.Ordinal);
+    public List<int?>? OptionalNumbers { get; init; }
+    public IReadOnlyList<Guid> Identifiers { get; init; } = [];
+}
+
 public sealed class DynamoDbGeneratedSerializerTests
 {
     [Fact]
@@ -87,5 +101,66 @@ public sealed class DynamoDbGeneratedSerializerTests
 
         deserialize.Should().Throw<FormatException>()
             .WithMessage("Required DynamoDB attribute 'order_id' is missing.");
+    }
+
+    [Fact]
+    public void GeneratedSerializer_RoundTripsListsArraysAndDictionaries()
+    {
+        IDynamoDbDocumentSerializer<GeneratedCompositeCollectionsDocument> serializer =
+            new GeneratedCompositeCollectionsDocumentDynamoDbDocumentSerializer();
+        var source = new GeneratedCompositeCollectionsDocument
+        {
+            Tags = ["priority", "expedited"],
+            Scores = [3, 5, 8],
+            Metadata = new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["region"] = "eu-west-1",
+                ["optional"] = null
+            },
+            OptionalNumbers = [1, null, 3],
+            Identifiers = [Guid.Parse("9fbd6e31-7c7d-4c7f-8fd5-80c81d2f3f11")]
+        };
+
+        var attributes = serializer.Serialize(source);
+        var restored = serializer.Deserialize(attributes);
+
+        attributes["Tags"].L.Should().HaveCount(2);
+        attributes["Scores"].L.Should().HaveCount(3);
+        attributes["Metadata"].M.Should().ContainKey("region");
+        attributes["Metadata"].M["optional"].NULL.Should().BeTrue();
+        attributes["OptionalNumbers"].L.Should().HaveCount(3);
+        attributes["Identifiers"].L.Should().ContainSingle();
+        restored.Tags.Should().Equal(source.Tags);
+        restored.Scores.Should().Equal(source.Scores);
+        restored.Metadata.Should().BeEquivalentTo(source.Metadata);
+        restored.OptionalNumbers.Should().Equal(source.OptionalNumbers);
+        restored.Identifiers.Should().Equal(source.Identifiers);
+    }
+
+    [Fact]
+    public void GeneratedSerializer_PreservesNullAndEmptyCollectionSemantics()
+    {
+        IDynamoDbDocumentSerializer<GeneratedCompositeCollectionsDocument> serializer =
+            new GeneratedCompositeCollectionsDocumentDynamoDbDocumentSerializer();
+        var source = new GeneratedCompositeCollectionsDocument
+        {
+            Tags = [],
+            Scores = [],
+            Metadata = new Dictionary<string, string?>(StringComparer.Ordinal),
+            OptionalNumbers = null,
+            Identifiers = []
+        };
+
+        var attributes = serializer.Serialize(source);
+        var restored = serializer.Deserialize(attributes);
+
+        attributes["Tags"].L.Should().BeEmpty();
+        attributes["Scores"].L.Should().BeEmpty();
+        attributes["Metadata"].M.Should().BeEmpty();
+        attributes["OptionalNumbers"].NULL.Should().BeTrue();
+        restored.Tags.Should().BeEmpty();
+        restored.Scores.Should().BeEmpty();
+        restored.Metadata.Should().BeEmpty();
+        restored.OptionalNumbers.Should().BeNull();
     }
 }

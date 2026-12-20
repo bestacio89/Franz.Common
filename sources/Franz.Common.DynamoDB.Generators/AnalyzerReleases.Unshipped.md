@@ -13,3 +13,4 @@ FRZDDB005 | DynamoDB.Serialization | Error | Ambiguous public constructor bindin
 FRZDDB006 | DynamoDB.Serialization | Error | Missing eligible deserialization constructor.
 FRZDDB007 | DynamoDB.Serialization | Error | Invalid typed value converter.
 FRZDDB008 | DynamoDB.Serialization | Error | Inaccessible or non-assignable persisted property.
+FRZDDB009 | DynamoDB.Serialization | Error | Unsupported use of explicit set metadata in the collection and dictionary checkpoint.

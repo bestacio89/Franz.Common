@@ -22,7 +22,7 @@ public sealed class DynamoDbDocumentGeneratorDiagnosticTests
             public sealed class UnsupportedDocument
             {
                 public UnsupportedDocument() { }
-                public List<string> Values { get; set; } = new();
+                public Queue<string> Values { get; set; } = new();
             }
             """;
 
