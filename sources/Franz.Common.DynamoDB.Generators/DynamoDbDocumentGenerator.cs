@@ -426,9 +426,8 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
         var item = "item_" + Safe(property.Symbol.Name);
         var itemAttribute = ToElementAttribute(elementType, item);
-        var materializer = kind == CollectionKind.Array ? "ToArray" : "ToList";
-        return "new global::Amazon.DynamoDBv2.Model.AttributeValue { L = global::System.Linq.Enumerable."
-            + materializer + "(global::System.Linq.Enumerable.Select(" + expression + ", " + item
+        return "new global::Amazon.DynamoDBv2.Model.AttributeValue { L = global::System.Linq.Enumerable.ToList("
+            + "global::System.Linq.Enumerable.Select(" + expression + ", " + item
             + " => " + itemAttribute + ")) }";
     }
 
