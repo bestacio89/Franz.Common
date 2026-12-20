@@ -426,11 +426,11 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             .AppendLine(" Deserialize(global::System.Collections.Generic.IReadOnlyDictionary<string, global::Amazon.DynamoDBv2.Model.AttributeValue> attributes)");
         builder.AppendLine("    {");
         builder.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(attributes);");
-        builder.Append("        if (!attributes.TryGetValue(").Append(Literal(discriminatorName))
+        builder.Append("        if (!attributes.TryGetValue(").Append(Literal(discriminatorName!))
             .AppendLine(", out var discriminator) || discriminator.S is null) throw new global::System.FormatException(\"DynamoDB polymorphic discriminator is missing or is not a string.\");");
         builder.AppendLine("        var payload = new global::System.Collections.Generic.Dictionary<string, global::Amazon.DynamoDBv2.Model.AttributeValue>(global::System.StringComparer.Ordinal);");
         builder.AppendLine("        foreach (var entry in attributes) payload.Add(entry.Key, entry.Value);");
-        builder.Append("        payload.Remove(").Append(Literal(discriminatorName)).AppendLine(");");
+        builder.Append("        payload.Remove(").Append(Literal(discriminatorName!)).AppendLine(");");
         builder.AppendLine("        return discriminator.S switch");
         builder.AppendLine("        {");
         foreach (var derived in derivedTypes)
