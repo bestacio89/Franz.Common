@@ -171,6 +171,58 @@ public sealed class DynamoDbDocumentGeneratorDiagnosticTests
         diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB015");
     }
 
+    [Fact]
+    public void ReportsAbstractDocumentTargets()
+    {
+        const string source = """
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbDocument]
+            public abstract class AbstractDocument
+            {
+                protected AbstractDocument() { }
+                public string Name { get; set; } = string.Empty;
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB001");
+    }
+
+    [Fact]
+    public void ReportsPublicInstanceFieldsInsteadOfSilentlyIgnoringThem()
+    {
+        const string source = """
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbDocument]
+            public sealed class PublicFieldDocument
+            {
+                public PublicFieldDocument() { }
+                public string Name = string.Empty;
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB017");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("__franz_version")]
+    public void ReportsInvalidPersistedAttributeNames(string persistedName)
+    {
+        var source = $"""
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbDocument]
+            public sealed class InvalidAttributeNameDocument
+            {
+                public InvalidAttributeNameDocument() { }
+                [DynamoDbPropertyName("{{persistedName}}")]
+                public string Name { get; set; } = string.Empty;
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB016");
+    }
+
     private static Diagnostic[] RunGenerator(string source)
     {
         var platformAssemblies = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;

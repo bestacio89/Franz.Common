@@ -24,7 +24,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
     private static readonly DiagnosticDescriptor InvalidTarget = new(
         "FRZDDB001", "Invalid DynamoDB document target",
-        "DynamoDB document '{0}' must be a non-static, non-generic, top-level public class or record",
+        "DynamoDB document '{0}' must be a concrete, non-static, non-generic, top-level public class or record",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
     private static readonly DiagnosticDescriptor UnsupportedMember = new(
@@ -70,6 +70,16 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor InvalidSetMetadata = new(
         "FRZDDB009", "Invalid DynamoDB set metadata",
         "Property '{0}' declares DynamoDbSet but must use HashSet<T>, ISet<T>, or IReadOnlySet<T> with supported non-nullable elements",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor InvalidPersistedName = new(
+        "FRZDDB016", "Invalid DynamoDB persisted attribute name",
+        "Property '{0}' maps to an empty, whitespace-only, or provider-reserved DynamoDB attribute name '{1}'",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor UnsupportedPublicField = new(
+        "FRZDDB017", "Unsupported public DynamoDB document field",
+        "Public instance field '{0}' is not persisted by the DynamoDB generator; use a public property for persisted document members",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
     private static readonly DiagnosticDescriptor UnsupportedSetElement = new(
@@ -118,7 +128,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
     private static void Generate(SourceProductionContext context, INamedTypeSymbol symbol)
     {
-        if (symbol.IsStatic || symbol.IsGenericType || symbol.ContainingType is not null
+        if (symbol.IsStatic || symbol.IsAbstract || symbol.IsGenericType || symbol.ContainingType is not null
             || symbol.TypeKind != TypeKind.Class || symbol.DeclaredAccessibility != Accessibility.Public)
         {
             context.ReportDiagnostic(Diagnostic.Create(InvalidTarget, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString()));
@@ -141,6 +151,15 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         var properties = new List<PropertyModel>();
         var names = new HashSet<string>(StringComparer.Ordinal);
         var hasErrors = false;
+
+        foreach (var field in symbol.GetMembers().OfType<IFieldSymbol>()
+            .Where(field => field.DeclaredAccessibility == Accessibility.Public
+                && !field.IsStatic && !field.IsConst && !field.IsImplicitlyDeclared))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(UnsupportedPublicField,
+                field.Locations.FirstOrDefault(), field.Name));
+            hasErrors = true;
+        }
         foreach (var property in symbol.GetMembers().OfType<IPropertySymbol>())
         {
             if (HasAttribute(property, IgnoreAttribute))
@@ -155,6 +174,15 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             }
 
             var persistedName = GetStringArgument(property, PropertyNameAttribute) ?? property.Name;
+            if (string.IsNullOrWhiteSpace(persistedName)
+                || string.Equals(persistedName, "__franz_version", StringComparison.Ordinal))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InvalidPersistedName,
+                    property.Locations.FirstOrDefault(), property.Name, persistedName));
+                hasErrors = true;
+                continue;
+            }
+
             if (!names.Add(persistedName))
             {
                 context.ReportDiagnostic(Diagnostic.Create(DuplicateName, property.Locations.FirstOrDefault(), persistedName));
