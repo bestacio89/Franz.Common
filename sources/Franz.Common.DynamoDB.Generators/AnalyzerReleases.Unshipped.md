@@ -1,5 +1,6 @@
 ; Unshipped analyzer releases
 ; https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
+; Keep diagnostics in Unshipped until the generator package is published. CI validates descriptor/tracking parity.
 
 ## Unshipped
 

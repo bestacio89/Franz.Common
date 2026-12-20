@@ -61,6 +61,7 @@
         "tests/Franz.Common.Business.AotSmokeTest/Franz.Common.Business.AotSmokeTest.csproj",
         "tests/Franz.Common.DependencyInjection.AotSmokeTest/Franz.Common.DependencyInjection.AotSmokeTest.csproj",
         "tests/Franz.Common.Serialization.AotSmokeTest/Franz.Common.Serialization.AotSmokeTest.csproj",
+        "tests/Franz.Common.DynamoDB.AotSmokeTest/Franz.Common.DynamoDB.AotSmokeTest.csproj",
         "tests/Franz.Common.DynamoDB.Generators.Tests/Franz.Common.DynamoDB.Generators.Tests.csproj"
       ],
       "isolatedProjects": []
