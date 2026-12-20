@@ -284,27 +284,27 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         builder.AppendLine("    {");
         builder.AppendLine("        if (attribute.SS is null || attribute.SS.Count == 0) throw new global::System.FormatException(\"Expected non-empty DynamoDB string set.\");");
         builder.AppendLine("        var values = new global::System.Collections.Generic.HashSet<T>();");
-        builder.AppendLine("        foreach (var item in attribute.SS) if (!values.Add(deserialize(item))) throw new global::System.FormatException(\"DynamoDB set contains duplicate values.\");");
+        builder.AppendLine("        foreach (var item in attribute.SS) { if (item is null) throw new global::System.FormatException(\"DynamoDB string set cannot contain null values.\"); if (!values.Add(deserialize(item))) throw new global::System.FormatException(\"DynamoDB set contains duplicate values.\"); }");
         builder.AppendLine("        return values;");
         builder.AppendLine("    }");
         builder.AppendLine("    private static global::System.Collections.Generic.HashSet<T> ReadNumberSet<T>(global::Amazon.DynamoDBv2.Model.AttributeValue attribute, global::System.Func<string, T> deserialize)");
         builder.AppendLine("    {");
         builder.AppendLine("        if (attribute.NS is null || attribute.NS.Count == 0) throw new global::System.FormatException(\"Expected non-empty DynamoDB number set.\");");
         builder.AppendLine("        var values = new global::System.Collections.Generic.HashSet<T>();");
-        builder.AppendLine("        foreach (var item in attribute.NS) if (!values.Add(deserialize(item))) throw new global::System.FormatException(\"DynamoDB set contains duplicate values.\");");
+        builder.AppendLine("        foreach (var item in attribute.NS) { if (item is null) throw new global::System.FormatException(\"DynamoDB number set cannot contain null values.\"); if (!values.Add(deserialize(item))) throw new global::System.FormatException(\"DynamoDB set contains duplicate values.\"); }");
         builder.AppendLine("        return values;");
         builder.AppendLine("    }");
         builder.AppendLine("    private sealed class ByteArrayComparer : global::System.Collections.Generic.IEqualityComparer<byte[]>");
         builder.AppendLine("    {");
         builder.AppendLine("        public static ByteArrayComparer Instance { get; } = new();");
-        builder.AppendLine("        public bool Equals(byte[]? left, byte[]? right) => global::System.MemoryExtensions.SequenceEqual(left, right);");
+        builder.AppendLine("        public bool Equals(byte[]? left, byte[]? right) => left is null ? right is null : right is not null && global::System.Linq.Enumerable.SequenceEqual(left, right);");
         builder.AppendLine("        public int GetHashCode(byte[] value) { var hash = new global::System.HashCode(); foreach (var item in value) hash.Add(item); return hash.ToHashCode(); }");
         builder.AppendLine("    }");
         builder.AppendLine("    private static global::System.Collections.Generic.HashSet<byte[]> ReadBinarySet(global::Amazon.DynamoDBv2.Model.AttributeValue attribute)");
         builder.AppendLine("    {");
         builder.AppendLine("        if (attribute.BS is null || attribute.BS.Count == 0) throw new global::System.FormatException(\"Expected non-empty DynamoDB binary set.\");");
         builder.AppendLine("        var values = new global::System.Collections.Generic.HashSet<byte[]>(ByteArrayComparer.Instance);");
-        builder.AppendLine("        foreach (var item in attribute.BS) { var bytes = item.ToArray(); if (!values.Add(bytes)) throw new global::System.FormatException(\"DynamoDB set contains duplicate values.\"); }");
+        builder.AppendLine("        foreach (var item in attribute.BS) { if (item is null) throw new global::System.FormatException(\"DynamoDB binary set cannot contain null values.\"); var bytes = item.ToArray(); if (!values.Add(bytes)) throw new global::System.FormatException(\"DynamoDB set contains duplicate values.\"); }");
         builder.AppendLine("        return values;");
         builder.AppendLine("    }");
         builder.AppendLine("    private static global::System.Collections.Generic.Dictionary<string, T> ReadDictionary<T>(global::Amazon.DynamoDBv2.Model.AttributeValue attribute, global::System.Func<global::Amazon.DynamoDBv2.Model.AttributeValue, T> deserialize)");
@@ -581,8 +581,8 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             SpecialType.System_Int64 => "long.Parse(" + expression + ", global::System.Globalization.CultureInfo.InvariantCulture)",
             SpecialType.System_UInt64 => "ulong.Parse(" + expression + ", global::System.Globalization.CultureInfo.InvariantCulture)",
             SpecialType.System_Decimal => "decimal.Parse(" + expression + ", global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture)",
-            SpecialType.System_Single => "global::System.Single.Parse(" + expression + ", global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture)",
-            SpecialType.System_Double => "global::System.Double.Parse(" + expression + ", global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Single => "global::System.Single.Parse(" + expression + ", global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture) is var parsedSingle && global::System.Single.IsFinite(parsedSingle) ? parsedSingle : throw new global::System.FormatException(\"DynamoDB numeric set value is outside the finite Single range.\")",
+            SpecialType.System_Double => "global::System.Double.Parse(" + expression + ", global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture) is var parsedDouble && global::System.Double.IsFinite(parsedDouble) ? parsedDouble : throw new global::System.FormatException(\"DynamoDB numeric set value is outside the finite Double range.\")",
             _ => "throw new global::System.NotSupportedException()"
         };
 
