@@ -254,7 +254,11 @@ Do not check in a permanently failing test project, speculative test files exclu
 - CancellationToken is propagated to BatchWriteItem.
 - Batch operations are never described or tested as atomic; conditional writes are not emulated through BatchWriteItem.
 
-### DDB-06 — Mapping and Native AOT qualification (approved design; implementation pending)
+### DDB-06 — Mapping and Native AOT qualification (approved design; DDB-06C implementation in progress)
+
+### DDB-06C implementation progress
+
+The active DDB-06C branch currently implements generated ordered lists/arrays as DynamoDB L attributes, string-keyed dictionaries and explicitly annotated nested documents as M attributes, and opt-in native sets as SS/NS/BS. Set metadata is accepted only for HashSet<T>, ISet<T> and IReadOnlySet<T> with non-nullable string, enum, numeric or byte[] elements. Empty sets, null members, duplicate logical values and non-finite floating-point values are rejected. Binary set values use byte-content equality and defensive copies. Closed interface polymorphism and final package-consumption/parity validation remain outstanding. CI is authoritative for acceptance; source presence is not a claim that the checkpoint has passed validation.
 
 **Architecture decision**
 
