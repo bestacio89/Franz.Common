@@ -5,7 +5,7 @@ This file records the framework's published release history and current unreleas
 ## Release status and ordering
 
 - Entries are ordered newest first.
-- **3.1.0 is the intended coordinated framework release and is being prepared; it has not been published.** The provider work described below is implemented and merged into `develop`; package version metadata and final release validation remain a separate gated checkpoint.
+- **3.1.0 is the intended coordinated framework release and is being prepared; it has not been published.** The provider work described below is implemented and merged into `develop`; central package/file version metadata is set to 3.1.0/3.1.0.0; final release validation remains a separate gated checkpoint.
 - **3.0.2 was a development version and was not published.** Its completed work is carried forward into 3.1.0; the old development section below is retained as historical planning context, not as the authoritative shipped-capability record.
 - **3.0.1 was not published separately.** Its mediator lifecycle hardening work is included in the 3.x development history.
 - **3.0.0 is the latest published stable release** and remains the package compatibility baseline until a later release is actually published.

@@ -147,7 +147,7 @@ builder.Services.AddBusiness(typeof(Program).Assembly);
 
 For Saga orchestration, see the complete provider-specific registration examples in the [Saga README](sources/Franz.Common.Messaging.Sagas/readme.md). Do not copy a generic sample without configuring the selected persistence provider, migrations/containers and outbox worker.
 
-The intended coordinated framework package version is **3.1.0**. The current central build metadata has not yet been advanced: that mutation is reserved for the separate version-preparation checkpoint after this documentation PR is merged. The published **3.0.0** package remains the compatibility baseline until the release process establishes a newer published baseline. Version metadata does not itself publish packages to NuGet.
+The intended coordinated framework package version is **3.1.0**. The central build target now stamps packages as 3.1.0 and file metadata as 3.1.0.0; assembly identity remains 3.0.0.0. The published **3.0.0** package remains the compatibility baseline until the release process establishes a newer published baseline. Version metadata does not itself publish packages to NuGet.
 
 ## Build and test
 
@@ -219,7 +219,7 @@ CI publishes machine-readable and human-readable reports. Absolute performance t
 
 ## Versioning and release notes
 
-All framework packages share the coordinated version defined in [common.targets](common.targets). The next coordinated framework release is **3.1.0**, with package-version metadata to be advanced centrally after the release documentation is merged. The published **3.0.0** release remains the compatibility baseline until a later release is actually published. The 3.1.0 release gate requires full Release validation, API compatibility review, vulnerability checks, package metadata validation and explicit release approval. The standard HTTP bootstrap reads API versions exclusively from URL segments; consumers relying on header or media-type version readers must migrate to the URL-segment contract.
+All framework packages share the coordinated version defined in [common.targets](common.targets). The next coordinated framework release is **3.1.0**, with package-version metadata now advanced centrally in `common.targets`. The published **3.0.0** release remains the compatibility baseline until a later release is actually published. The 3.1.0 release gate requires full Release validation, API compatibility review, vulnerability checks, package metadata validation and explicit release approval. The standard HTTP bootstrap reads API versions exclusively from URL segments; consumers relying on header or media-type version readers must migrate to the URL-segment contract.
 
 See [changelog.md](changelog.md) for the detailed history, migration notes and release boundaries. A changelog entry does not by itself mean that packages have been published to NuGet.
 
