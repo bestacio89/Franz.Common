@@ -284,6 +284,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         }
 
         var derivedTypes = new List<(INamedTypeSymbol Type, string Discriminator)>();
+        var derivedSymbols = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         var discriminators = new HashSet<string>(StringComparer.Ordinal);
         var invalid = false;
         foreach (var attribute in derivedAttributes)
@@ -304,6 +305,14 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             {
                 context.ReportDiagnostic(Diagnostic.Create(InvalidDerivedType,
                     symbol.Locations.FirstOrDefault(), derivedType?.ToDisplayString() ?? "<unknown>", symbol.ToDisplayString()));
+                invalid = true;
+                continue;
+            }
+
+            if (!derivedSymbols.Add(derivedType))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InvalidDerivedType,
+                    symbol.Locations.FirstOrDefault(), derivedType.ToDisplayString(), symbol.ToDisplayString()));
                 invalid = true;
                 continue;
             }
@@ -665,8 +674,8 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         if (actual.ToDisplayString() == "System.DateTimeOffset") conversion = "global::System.DateTimeOffset.Parse(" + attribute + ".S!, global::System.Globalization.CultureInfo.InvariantCulture, global::System.Globalization.DateTimeStyles.RoundtripKind)";
         if (actual.TypeKind == TypeKind.Enum) conversion = "global::System.Enum.Parse<" + actual.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(" + attribute + ".S!, false)";
         if (IsByteArray(actual)) conversion = attribute + ".B is null ? throw new global::System.FormatException(\"Expected DynamoDB Binary attribute.\") : " + attribute + ".B.ToArray()";
-        if (actual is INamedTypeSymbol polymorphicType && HasAttribute(polymorphicType, PolymorphicDocumentAttribute))
-            conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB polymorphic document map attribute.\") : new " + SerializerTypeName(polymorphicType) + "().Deserialize(" + attribute + ".M)";
+        if (actual is INamedTypeSymbol polymorphicDocumentType && HasAttribute(polymorphicDocumentType, PolymorphicDocumentAttribute))
+            conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB polymorphic document map attribute.\") : new " + SerializerTypeName(polymorphicDocumentType) + "().Deserialize(" + attribute + ".M)";
         if (actual is INamedTypeSymbol nestedDocumentType && HasAttribute(nestedDocumentType, DocumentAttribute))
             conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB nested document map attribute.\") : new " + SerializerTypeName(nestedDocumentType) + "().Deserialize(" + attribute + ".M)";
         if (conversion is null) return "throw new global::System.NotSupportedException()";
