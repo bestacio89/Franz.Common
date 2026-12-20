@@ -24,9 +24,9 @@ The repository's Central Package Management rules are documented in
 
 ## Release version
 
-The coordinated release target is **3.0.1**, a compatible patch release under SemVer. The shared `common.targets` file sets package version **3.0.1**, assembly version **3.0.0.0**, and file version **3.0.1.0**. Keeping the assembly version stable avoids an unnecessary binary identity change for a patch release.
+The next coordinated release target is **3.1.0**. The package version will be advanced centrally in `common.targets` during the separate version-preparation checkpoint after the release documentation is merged. Do not update individual package project files. Assembly version and file version must be selected deliberately during that checkpoint; do not infer them from the package version or change assembly identity without compatibility review.
 
-`PackageValidationBaselineVersion` is **3.0.0**, the last published stable release. Compatibility validation for this patch must compare against that published package. Do not move the baseline beyond the latest published version merely to make validation pass; intentional public API changes must be reviewed and classified according to SemVer.
+`PackageValidationBaselineVersion` remains **3.0.0**, the latest published stable release at the time of this preparation. Compatibility validation must compare against the latest actually published package. Do not move the baseline beyond the latest published version merely to make validation pass; intentional public API changes must be reviewed and classified according to SemVer. The documentation PR does not change version metadata or publication state.
 
 ## Semantic versioning
 
