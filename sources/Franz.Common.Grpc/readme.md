@@ -70,7 +70,7 @@ The former channel-owning `IFranzGrpcClientFactory` and `FranzGrpcClientFactory`
 
 ## Configuration
 
-The 3.0.1 package retains the configuration surface introduced in 3.0.0; only options with implemented runtime semantics are documented here:
+The 3.1.0 package retains the configuration surface introduced in the 3.0.0 release line; only options with implemented runtime semantics are documented here:
 
 | Section | Property | Default | Semantics |
 |---|---|---|---|

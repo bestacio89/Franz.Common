@@ -5,15 +5,40 @@ This file records the framework's published release history and current unreleas
 ## Release status and ordering
 
 - Entries are ordered newest first.
-- **3.0.2 is in development and has not been published.** It is a patch release based on the published 3.0.0 baseline; see the HTTP compatibility note below for the reader-contract migration.
-- **3.0.1 was not published separately.** Its mediator lifecycle hardening work is carried forward into 3.0.2.
-- **3.0.0 is the latest published stable release** and the compatibility baseline for 3.0.2.
+- **3.1.0 is the intended coordinated framework release and is being prepared; it has not been published.** The provider work described below is implemented and merged into `develop`; central package/file version metadata is set to 3.1.0/3.1.0.0; final release validation remains a separate gated checkpoint.
+- **3.0.2 was a development version and was not published.** Its completed work is carried forward into 3.1.0; the old development section below is retained as historical planning context, not as the authoritative shipped-capability record.
+- **3.0.1 was not published separately.** Its mediator lifecycle hardening work is included in the 3.x development history.
+- **3.0.0 is the latest published stable release** and remains the package compatibility baseline until a later release is actually published.
 - Earlier version entries are retained as historical records. Grouped version ranges remain grouped where the original changelog recorded them that way.
 - Planned items are identified explicitly and are not presented as shipped capabilities.
 
 ---
 
-## v3.0.2 — HTTP, logging and mediator hardening (in development; not published)
+## v3.1.0 — Persistence providers and framework modernization (prepared; not published)
+
+### Completed persistence-provider capabilities
+
+- **Azure Cosmos DB:** provider-native repositories and ETag concurrency, partition-scoped transactional behavior, native SDK query/point-read/batch capabilities, and a dedicated Cosmos messaging persistence adapter.
+- **MongoDB:** context configuration, provider-owned messaging/Saga adapter, asynchronous startup index lifecycle, tenant identity index migration, and transactional per-stream event-store concurrency with an explicit legacy migration procedure.
+- **DynamoDB:** native AWS SDK V4 provider, tenant-aware key model, conditional/versioned document persistence, authenticated base-table query pagination, native transactions, bounded non-atomic batch deletion, generated composite serializers with manual-mapping parity, analyzer-only NuGet packaging, bounded Native AOT smoke validation, and explicit HTTP application bootstrap integration.
+
+### Framework and application integration
+
+- Preserve provider boundaries: DynamoDB remains independent of EF Core, MongoDB, Cosmos DB and Messaging; HTTP bootstrap delegates to its native registration path without applying relational context semantics.
+- Retain central package version ownership. The central target sets package version 3.1.0 and file version 3.1.0.0; NuGet publication remains gated.
+- HTTP API version selection uses URL segments in the standard bootstrap. Consumers relying on the former header/media-type version reader must migrate to the URL-segment contract.
+- Mediator lifecycle, serialization and logging hardening from the 3.0.x development work is included in the 3.1.0 release line.
+
+### Release qualification boundaries
+
+- ExtendDB integration evidence is not represented as AWS-managed DynamoDB conformance.
+- DynamoDB Native AOT qualification applies only to the client/serializer path exercised by the smoke executable, not to the entire provider or every application graph.
+- MongoDB legacy event-store migration requires backup, quiesced writers, migration and index creation before deploying version-aware writers.
+- This entry describes the intended release contents; publication remains gated on central version preparation, full Release validation, API compatibility review, vulnerability checks and explicit approval.
+
+---
+
+## v3.0.2 — Superseded development notes (not published; carried into 3.1.0)
 
 ### DynamoDB provider foundation (DDB-01; in development)
 
