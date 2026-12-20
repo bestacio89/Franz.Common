@@ -67,6 +67,41 @@ public sealed class GeneratedNestedOrderDocument
     public Dictionary<string, GeneratedAddressDocument> Locations { get; init; } = new(StringComparer.Ordinal);
 }
 
+public enum GeneratedPaymentState
+{
+    Pending,
+    Settled
+}
+
+[DynamoDbDocument]
+public sealed class GeneratedNativeSetsDocument
+{
+    public GeneratedNativeSetsDocument()
+    {
+    }
+
+    [DynamoDbSet]
+    public HashSet<string> Labels { get; init; } = new(StringComparer.Ordinal);
+
+    [DynamoDbSet]
+    public ISet<int> SequenceNumbers { get; init; } = new HashSet<int>();
+
+    [DynamoDbSet]
+    public HashSet<GeneratedPaymentState> States { get; init; } = [];
+
+    [DynamoDbSet]
+    public IReadOnlySet<byte[]> BinaryDigests { get; init; } = new HashSet<byte[]>(new ByteArrayEqualityComparer());
+
+    [DynamoDbSet]
+    public HashSet<double>? OptionalMeasurements { get; init; }
+
+    private sealed class ByteArrayEqualityComparer : IEqualityComparer<byte[]>
+    {
+        public bool Equals(byte[]? left, byte[]? right) => left is not null && right is not null && left.AsSpan().SequenceEqual(right);
+        public int GetHashCode(byte[] value) => value.Aggregate(17, static (hash, item) => unchecked(hash * 31 + item));
+    }
+}
+
 public sealed class DynamoDbGeneratedSerializerTests
 {
     [Fact]
@@ -182,6 +217,80 @@ public sealed class DynamoDbGeneratedSerializerTests
         restored.ShippingAddress.PostalCode.Should().Be("31000");
         restored.Items.Should().BeEquivalentTo(source.Items);
         restored.Locations["warehouse"].City.Should().Be("Lyon");
+    }
+
+    [Fact]
+    public void GeneratedSerializer_RoundTripsNativeStringNumberEnumAndBinarySets()
+    {
+        IDynamoDbDocumentSerializer<GeneratedNativeSetsDocument> serializer =
+            new GeneratedNativeSetsDocumentDynamoDbDocumentSerializer();
+        var source = new GeneratedNativeSetsDocument
+        {
+            Labels = new HashSet<string>(StringComparer.Ordinal) { "priority", "expedited" },
+            SequenceNumbers = new HashSet<int> { 2, 5, 8 },
+            States = [GeneratedPaymentState.Pending, GeneratedPaymentState.Settled],
+            BinaryDigests = new HashSet<byte[]>(new ByteArrayEqualityComparer())
+            {
+                [new byte[] { 1, 2, 3 }] = true
+            }.Keys.ToHashSet(new ByteArrayEqualityComparer()),
+            OptionalMeasurements = null
+        };
+
+        var attributes = serializer.Serialize(source);
+        var restored = serializer.Deserialize(attributes);
+
+        attributes["Labels"].SS.Should().BeEquivalentTo("priority", "expedited");
+        attributes["SequenceNumbers"].NS.Should().BeEquivalentTo("2", "5", "8");
+        attributes["States"].SS.Should().BeEquivalentTo("Pending", "Settled");
+        attributes["BinaryDigests"].BS!.Select(stream => stream.ToArray()).Should()
+            .BeEquivalentTo(new[] { new byte[] { 1, 2, 3 } });
+        attributes["OptionalMeasurements"].NULL.Should().BeTrue();
+        restored.Labels.Should().BeEquivalentTo(source.Labels);
+        restored.SequenceNumbers.Should().BeEquivalentTo(source.SequenceNumbers);
+        restored.States.Should().BeEquivalentTo(source.States);
+        restored.BinaryDigests.Should().BeEquivalentTo(source.BinaryDigests, options => options.WithStrictOrdering());
+        restored.OptionalMeasurements.Should().BeNull();
+    }
+
+    [Fact]
+    public void GeneratedSerializer_RejectsEmptyDuplicateAndNonFiniteSetValues()
+    {
+        IDynamoDbDocumentSerializer<GeneratedNativeSetsDocument> serializer =
+            new GeneratedNativeSetsDocumentDynamoDbDocumentSerializer();
+
+        var empty = new GeneratedNativeSetsDocument { Labels = [] };
+        Action serializeEmpty = () => serializer.Serialize(empty);
+        serializeEmpty.Should().Throw<ArgumentException>().WithMessage("*sets cannot be empty*");
+
+        var duplicateBinary = new GeneratedNativeSetsDocument
+        {
+            BinaryDigests = new HashSet<byte[]>(new ByteArrayEqualityComparer())
+            {
+                new byte[] { 4, 5 },
+                new byte[] { 4, 5 }
+            }
+        };
+        Action serializeDuplicateBinary = () => serializer.Serialize(duplicateBinary);
+        serializeDuplicateBinary.Should().Throw<ArgumentException>().WithMessage("*duplicate values*");
+
+        var nonFinite = new GeneratedNativeSetsDocument { OptionalMeasurements = [double.NaN] };
+        Action serializeNonFinite = () => serializer.Serialize(nonFinite);
+        serializeNonFinite.Should().Throw<ArgumentOutOfRangeException>().WithMessage("*DynamoDB numbers must be finite*");
+    }
+
+    [Fact]
+    public void GeneratedSerializer_RejectsNullStringSetElements()
+    {
+        IDynamoDbDocumentSerializer<GeneratedNativeSetsDocument> serializer =
+            new GeneratedNativeSetsDocumentDynamoDbDocumentSerializer();
+        var source = new GeneratedNativeSetsDocument
+        {
+            Labels = new HashSet<string>(StringComparer.Ordinal) { null! }
+        };
+
+        Action serialize = () => serializer.Serialize(source);
+
+        serialize.Should().Throw<ArgumentException>().WithMessage("*sets cannot contain null values*");
     }
 
     [Fact]

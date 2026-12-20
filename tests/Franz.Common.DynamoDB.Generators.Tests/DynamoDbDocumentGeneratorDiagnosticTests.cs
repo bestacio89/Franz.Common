@@ -88,6 +88,40 @@ public sealed class DynamoDbDocumentGeneratorDiagnosticTests
         diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB010");
     }
 
+    [Fact]
+    public void ReportsInvalidSetCollectionShape()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbDocument]
+            public sealed class InvalidSetDocument
+            {
+                public InvalidSetDocument() { }
+                [DynamoDbSet] public List<string> Values { get; set; } = new();
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB009");
+    }
+
+    [Fact]
+    public void ReportsUnsupportedSetElementType()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbDocument]
+            public sealed class InvalidSetElementDocument
+            {
+                public InvalidSetElementDocument() { }
+                [DynamoDbSet] public HashSet<bool> Values { get; set; } = new();
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB011");
+    }
+
     private static Diagnostic[] RunGenerator(string source)
     {
         var platformAssemblies = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;

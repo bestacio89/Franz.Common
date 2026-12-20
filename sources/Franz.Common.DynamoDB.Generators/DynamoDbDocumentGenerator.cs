@@ -252,7 +252,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         builder.AppendLine("    {");
         builder.AppendLine("        var items = new global::System.Collections.Generic.List<string>();");
         builder.AppendLine("        var unique = new global::System.Collections.Generic.HashSet<string>(global::System.StringComparer.Ordinal);");
-        builder.AppendLine("        foreach (var value in values) { var item = serialize(value); if (!unique.Add(item)) throw new global::System.ArgumentException(\"DynamoDB sets cannot contain duplicate values.\", nameof(values)); items.Add(item); }");
+        builder.AppendLine("        foreach (var value in values) { if (value is null) throw new global::System.ArgumentException(\"DynamoDB sets cannot contain null values.\", nameof(values)); var item = serialize(value); if (!unique.Add(item)) throw new global::System.ArgumentException(\"DynamoDB sets cannot contain duplicate values.\", nameof(values)); items.Add(item); }");
         builder.AppendLine("        if (items.Count == 0) throw new global::System.ArgumentException(\"DynamoDB sets cannot be empty.\", nameof(values));");
         builder.AppendLine("        return new global::Amazon.DynamoDBv2.Model.AttributeValue { SS = items };");
         builder.AppendLine("    }");
@@ -286,10 +286,16 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         builder.AppendLine("        foreach (var item in attribute.NS) if (!values.Add(deserialize(item))) throw new global::System.FormatException(\"DynamoDB set contains duplicate values.\");");
         builder.AppendLine("        return values;");
         builder.AppendLine("    }");
+        builder.AppendLine("    private sealed class ByteArrayComparer : global::System.Collections.Generic.IEqualityComparer<byte[]>");
+        builder.AppendLine("    {");
+        builder.AppendLine("        public static ByteArrayComparer Instance { get; } = new();");
+        builder.AppendLine("        public bool Equals(byte[]? left, byte[]? right) => global::System.MemoryExtensions.SequenceEqual(left, right);");
+        builder.AppendLine("        public int GetHashCode(byte[] value) { var hash = new global::System.HashCode(); foreach (var item in value) hash.Add(item); return hash.ToHashCode(); }");
+        builder.AppendLine("    }");
         builder.AppendLine("    private static global::System.Collections.Generic.HashSet<byte[]> ReadBinarySet(global::Amazon.DynamoDBv2.Model.AttributeValue attribute)");
         builder.AppendLine("    {");
         builder.AppendLine("        if (attribute.BS is null || attribute.BS.Count == 0) throw new global::System.FormatException(\"Expected non-empty DynamoDB binary set.\");");
-        builder.AppendLine("        var values = new global::System.Collections.Generic.HashSet<byte[]>(global::System.Collections.Generic.StructuralComparisons.StructuralEqualityComparer is global::System.Collections.Generic.IEqualityComparer<byte[]> comparer ? comparer : global::System.Collections.Generic.EqualityComparer<byte[]>.Default);");
+        builder.AppendLine("        var values = new global::System.Collections.Generic.HashSet<byte[]>(ByteArrayComparer.Instance);");
         builder.AppendLine("        foreach (var item in attribute.BS) { var bytes = item.ToArray(); if (!values.Add(bytes)) throw new global::System.FormatException(\"DynamoDB set contains duplicate values.\"); }");
         builder.AppendLine("        return values;");
         builder.AppendLine("    }");
@@ -515,7 +521,12 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             return "WriteStringSet(" + expression + ", " + conversion + ")";
         }
 
-        return "WriteNumberSet(" + expression + ", item => item.ToString(global::System.Globalization.CultureInfo.InvariantCulture))";
+        var formatter = actual.SpecialType == SpecialType.System_Single
+            ? "item => global::System.Single.IsFinite(item) ? item.ToString(global::System.Globalization.CultureInfo.InvariantCulture) : throw new global::System.ArgumentOutOfRangeException(\\"value\\", \\"DynamoDB numbers must be finite.\\")"
+            : actual.SpecialType == SpecialType.System_Double
+                ? "item => global::System.Double.IsFinite(item) ? item.ToString(global::System.Globalization.CultureInfo.InvariantCulture) : throw new global::System.ArgumentOutOfRangeException(\\"value\\", \\"DynamoDB numbers must be finite.\\")"
+                : "item => item.ToString(global::System.Globalization.CultureInfo.InvariantCulture)";
+        return "WriteNumberSet(" + expression + ", " + formatter + ")";
     }
 
     private static string FromSetAttribute(PropertyModel property, string attribute)
