@@ -990,7 +990,11 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
     private static string SerializerFieldName(INamedTypeSymbol serializerType)
     {
         var nonNullableType = serializerType.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
-        return "_nestedSerializer_" + Safe(nonNullableType.ToDisplayString());
+        var identity = nonNullableType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var builder = new StringBuilder(identity.Length * 2);
+        foreach (var value in Encoding.UTF8.GetBytes(identity))
+            builder.Append(value.ToString("X2", CultureInfo.InvariantCulture));
+        return "_nestedSerializer_" + builder;
     }
 
     private static string SerializerTypeName(INamedTypeSymbol documentType)
