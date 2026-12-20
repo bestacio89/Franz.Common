@@ -776,9 +776,11 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         }
         else
         {
-            var parser = actual.TypeKind == TypeKind.Enum
-                ? "item => global::System.Enum.Parse<" + actual.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(item, false)"
-                : "item => " + ParseSetNumber(actual, "item");
+            var parser = actual.SpecialType == SpecialType.System_String
+                ? "item => item"
+                : actual.TypeKind == TypeKind.Enum
+                    ? "item => global::System.Enum.Parse<" + actual.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(item, false)"
+                    : "item => " + ParseSetNumber(actual, "item");
             expression = (isNumber ? "ReadNumberSet" : "ReadStringSet") + "<"
                 + DisplayType(elementType) + ">("
                 + attribute + ", " + parser + ")";
