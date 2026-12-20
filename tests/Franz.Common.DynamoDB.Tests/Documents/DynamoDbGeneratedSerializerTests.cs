@@ -359,16 +359,27 @@ public sealed class DynamoDbGeneratedSerializerTests
 
         var duplicateBinary = new GeneratedNativeSetsDocument
         {
+            Labels = ["valid"],
+            SequenceNumbers = [1],
+            States = [GeneratedPaymentState.Pending],
             BinaryDigests = new HashSet<byte[]>
             {
                 new byte[] { 4, 5 },
                 new byte[] { 4, 5 }
-            }
+            },
+            OptionalMeasurements = [1d]
         };
         Action serializeDuplicateBinary = () => serializer.Serialize(duplicateBinary);
         serializeDuplicateBinary.Should().Throw<ArgumentException>().WithMessage("*duplicate values*");
 
-        var nonFinite = new GeneratedNativeSetsDocument { OptionalMeasurements = [double.NaN] };
+        var nonFinite = new GeneratedNativeSetsDocument
+        {
+            Labels = ["valid"],
+            SequenceNumbers = [1],
+            States = [GeneratedPaymentState.Pending],
+            BinaryDigests = [new byte[] { 1, 2 }],
+            OptionalMeasurements = [double.NaN]
+        };
         Action serializeNonFinite = () => serializer.Serialize(nonFinite);
         serializeNonFinite.Should().Throw<ArgumentOutOfRangeException>().WithMessage("*DynamoDB numbers must be finite*");
     }
