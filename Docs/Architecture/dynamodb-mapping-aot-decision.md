@@ -115,4 +115,14 @@ DDB-06B introduces the first generated serializer baseline:
 - Generator diagnostics use stable FRZDDB001–FRZDDB008 identifiers.
 - Provider tests compile and exercise generated serializers; a separate generator test project validates unsupported shapes, duplicate names and constructor ambiguity. Both are registered in the solution and CI suite manifest.
 
-Nested documents, collection/list/dictionary/set mapping and explicit polymorphism remain DDB-06C scope. The generator is not yet a complete production serializer matrix, and no package-wide Native AOT claim is made by this checkpoint.
+DDB-06C expands the serializer model to nested documents, ordered collections, dictionaries, explicit sets and closed interface-based polymorphism. The runtime metadata contracts are introduced as a separate foundation before generator support is enabled. The generator is not yet a complete production serializer matrix, and no package-wide Native AOT claim is made by this checkpoint.
+
+### DDB-06C — composite document metadata contracts
+
+The runtime metadata surface now includes:
+
+- `[DynamoDbSet]` to opt a collection property into DynamoDB set semantics. Empty sets, null members and duplicate members are invalid; supported element families are strings, enums, numeric scalars and binary values.
+- `[DynamoDbPolymorphicDocument("kind")]` to declare the discriminator attribute on a document interface.
+- Repeatable `[DynamoDbDerivedType(typeof(...), "value")]` declarations to define the closed set of permitted concrete document implementations and stable discriminator values.
+
+These attributes are declarations only. They do not activate reflection-based serialization or imply that the generator already supports the associated shapes. The generator must validate the complete closed type graph and emit direct typed dispatch before these declarations are considered operational.
