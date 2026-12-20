@@ -323,7 +323,7 @@ public sealed class DynamoDbGeneratedSerializerTests
         {
             Labels = new HashSet<string>(StringComparer.Ordinal) { "priority", "expedited" },
             SequenceNumbers = new HashSet<int> { 2, 5, 8 },
-            States = [GeneratedPaymentState.Pending, GeneratedPaymentState.Settled],
+            States = new HashSet<GeneratedPaymentState> { GeneratedPaymentState.Pending, GeneratedPaymentState.Settled },
             BinaryDigests = new HashSet<byte[]>
             {
                 new byte[] { 1, 2, 3 }
@@ -359,26 +359,26 @@ public sealed class DynamoDbGeneratedSerializerTests
 
         var duplicateBinary = new GeneratedNativeSetsDocument
         {
-            Labels = ["valid"],
-            SequenceNumbers = [1],
-            States = [GeneratedPaymentState.Pending],
+            Labels = new HashSet<string> { "valid" },
+            SequenceNumbers = new HashSet<int> { 1 },
+            States = new HashSet<GeneratedPaymentState> { GeneratedPaymentState.Pending },
             BinaryDigests = new HashSet<byte[]>
             {
                 new byte[] { 4, 5 },
                 new byte[] { 4, 5 }
             },
-            OptionalMeasurements = [1d]
+            OptionalMeasurements = new HashSet<double> { 1d }
         };
         Action serializeDuplicateBinary = () => serializer.Serialize(duplicateBinary);
         serializeDuplicateBinary.Should().Throw<ArgumentException>().WithMessage("*duplicate values*");
 
         var nonFinite = new GeneratedNativeSetsDocument
         {
-            Labels = ["valid"],
-            SequenceNumbers = [1],
-            States = [GeneratedPaymentState.Pending],
-            BinaryDigests = [new byte[] { 1, 2 }],
-            OptionalMeasurements = [double.NaN]
+            Labels = new HashSet<string> { "valid" },
+            SequenceNumbers = new HashSet<int> { 1 },
+            States = new HashSet<GeneratedPaymentState> { GeneratedPaymentState.Pending },
+            BinaryDigests = new HashSet<byte[]> { new byte[] { 1, 2 } },
+            OptionalMeasurements = new HashSet<double> { double.NaN }
         };
         Action serializeNonFinite = () => serializer.Serialize(nonFinite);
         serializeNonFinite.Should().Throw<ArgumentOutOfRangeException>().WithMessage("*DynamoDB numbers must be finite*");

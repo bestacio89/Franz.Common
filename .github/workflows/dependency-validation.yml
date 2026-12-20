@@ -294,7 +294,7 @@ jobs:
           {
               Address = new ConsumerAddress("Toulouse"),
               Payment = new ConsumerCardPayment("1234"),
-              Tags = ["medical", "priority"]
+              Tags = new HashSet<string>(StringComparer.Ordinal) { "medical", "priority" }
           };
 
           var attributes = serializer.Serialize(source);
