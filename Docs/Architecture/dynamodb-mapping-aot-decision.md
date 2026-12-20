@@ -10,7 +10,7 @@ This decision records the approved architecture for DDB-06. It does not claim th
 
 - DDB-06A established the runtime typed value-converter contract.
 - DDB-06B introduced the optional incremental generator, document metadata, constructor binding and stable diagnostics for the initial scalar/value matrix.
-- DDB-06C currently implements ordered collections, string-keyed dictionaries, explicitly annotated nested documents and explicit DynamoDB SS/NS/BS sets. Closed interface polymorphism and final package-consumption/parity validation remain in progress.
+- DDB-06C implements ordered collections, string-keyed dictionaries, explicitly annotated nested documents, explicit DynamoDB SS/NS/BS sets and closed interface polymorphism through registered sealed derived documents. Generated nested serializer instances are reused. Final package-consumption/parity validation remains in progress.
 - DDB-06D retains the bounded Native AOT smoke executable, analyzer packaging and release-governance work.
 - CI status is authoritative for implementation acceptance; the presence of these source changes is not a claim that the checkpoint has passed validation.
 
