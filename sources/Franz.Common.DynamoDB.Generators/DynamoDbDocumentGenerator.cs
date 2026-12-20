@@ -988,7 +988,10 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
     }
 
     private static string SerializerFieldName(INamedTypeSymbol serializerType)
-        => "_nestedSerializer_" + Safe(serializerType.ToDisplayString());
+    {
+        var nonNullableType = serializerType.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+        return "_nestedSerializer_" + Safe(nonNullableType.ToDisplayString());
+    }
 
     private static string SerializerTypeName(INamedTypeSymbol documentType)
     {
