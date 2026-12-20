@@ -143,8 +143,62 @@ public sealed class GeneratedCompositeIntegrationDocument
     public HashSet<string> Labels { get; init; } = new(StringComparer.Ordinal);
 }
 
+public sealed class ManualGeneratedOrderDocumentSerializer : IDynamoDbDocumentSerializer<GeneratedOrderDocument>
+{
+    public Dictionary<string, AttributeValue> Serialize(GeneratedOrderDocument value)
+        => new(StringComparer.Ordinal)
+        {
+            ["order_id"] = new() { S = value.OrderId },
+            ["total_amount"] = new() { N = value.Total.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+            ["Note"] = value.Note is null ? new AttributeValue { NULL = true } : new AttributeValue { S = value.Note },
+            ["Payload"] = new() { B = new MemoryStream((byte[])value.Payload.Clone(), false) },
+            ["Score"] = new() { N = value.Score.ToString(System.Globalization.CultureInfo.InvariantCulture) }
+        };
+
+    public GeneratedOrderDocument Deserialize(IReadOnlyDictionary<string, AttributeValue> attributes)
+    {
+        var document = new GeneratedOrderDocument(
+            attributes["order_id"].S!,
+            decimal.Parse(attributes["total_amount"].N!, System.Globalization.CultureInfo.InvariantCulture))
+        {
+            Note = attributes["Note"].NULL == true ? null : attributes["Note"].S,
+            Payload = attributes["Payload"].B!.ToArray(),
+            Score = double.Parse(attributes["Score"].N!, System.Globalization.CultureInfo.InvariantCulture)
+        };
+        return document;
+    }
+}
+
 public sealed class DynamoDbGeneratedSerializerTests
 {
+    [Fact]
+    public void GeneratedAndManualSerializers_AreInterchangeableForTheSameDocumentContract()
+    {
+        IDynamoDbDocumentSerializer<GeneratedOrderDocument> generated =
+            new GeneratedOrderDocumentDynamoDbDocumentSerializer();
+        IDynamoDbDocumentSerializer<GeneratedOrderDocument> manual =
+            new ManualGeneratedOrderDocumentSerializer();
+        var source = new GeneratedOrderDocument("ORD-PARITY", 987.65m)
+        {
+            Note = "manual-generated-parity",
+            Payload = [9, 8, 7],
+            Score = 12.5d
+        };
+
+        var generatedAttributes = generated.Serialize(source);
+        var manualAttributes = manual.Serialize(source);
+
+        generatedAttributes.Keys.Should().BeEquivalentTo(manualAttributes.Keys);
+        generatedAttributes["order_id"].S.Should().Be(manualAttributes["order_id"].S);
+        generatedAttributes["total_amount"].N.Should().Be(manualAttributes["total_amount"].N);
+        generatedAttributes["Note"].S.Should().Be(manualAttributes["Note"].S);
+        generatedAttributes["Payload"].B!.ToArray().Should().Equal(manualAttributes["Payload"].B!.ToArray());
+        generatedAttributes["Score"].N.Should().Be(manualAttributes["Score"].N);
+
+        manual.Deserialize(generatedAttributes).Should().BeEquivalentTo(source);
+        generated.Deserialize(manualAttributes).Should().BeEquivalentTo(source);
+    }
+
     [Fact]
     public void GeneratedSerializer_RoundTripsConstructorBoundAndNullableProperties()
     {
