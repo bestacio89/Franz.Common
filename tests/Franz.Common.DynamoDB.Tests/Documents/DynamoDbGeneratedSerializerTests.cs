@@ -104,6 +104,10 @@ public interface IGeneratedPaymentMethod
 {
 }
 
+public sealed class GeneratedUnregisteredPayment : IGeneratedPaymentMethod
+{
+}
+
 [DynamoDbDocument]
 public sealed class GeneratedCardPayment : IGeneratedPaymentMethod
 {
@@ -331,6 +335,25 @@ public sealed class DynamoDbGeneratedSerializerTests
             .Which.LastFourDigits.Should().Be("1234");
         serializer.Deserialize(bankAttributes).Should().BeOfType<GeneratedBankTransfer>()
             .Which.Iban.Should().Be("FR761234");
+    }
+
+    [Fact]
+    public void GeneratedPolymorphicSerializer_RejectsUnknownRuntimeTypesAndDiscriminators()
+    {
+        IDynamoDbDocumentSerializer<IGeneratedPaymentMethod> serializer =
+            new IGeneratedPaymentMethodDynamoDbDocumentSerializer();
+
+        Action serializeUnknown = () => serializer.Serialize(new GeneratedUnregisteredPayment());
+        serializeUnknown.Should().Throw<NotSupportedException>()
+            .WithMessage("*not registered in the closed DynamoDB polymorphic contract*");
+
+        var unknownDiscriminator = new Dictionary<string, AttributeValue>
+        {
+            ["kind"] = new() { S = "cash" }
+        };
+        Action deserializeUnknown = () => serializer.Deserialize(unknownDiscriminator);
+        deserializeUnknown.Should().Throw<FormatException>()
+            .WithMessage("*discriminator is unknown*");
     }
 
     [Fact]

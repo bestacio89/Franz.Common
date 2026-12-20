@@ -139,6 +139,20 @@ public sealed class DynamoDbDocumentGeneratorDiagnosticTests
     }
 
     [Fact]
+    public void ReportsDerivedTypesThatDoNotImplementThePolymorphicInterface()
+    {
+        const string source = """
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbPolymorphicDocument("kind")]
+            [DynamoDbDerivedType(typeof(Unrelated), "unrelated")]
+            public interface IPayment { }
+            [DynamoDbDocument] public sealed class Unrelated { public Unrelated() { } }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB013");
+    }
+
+    [Fact]
     public void ReportsPolymorphicDiscriminatorPropertyCollisions()
     {
         const string source = """
