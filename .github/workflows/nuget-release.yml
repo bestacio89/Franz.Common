@@ -205,6 +205,17 @@ jobs:
               print(f" - {package.name}")
           PY
 
+      - name: Validate DynamoDB generator analyzer package
+        env:
+          EXPECTED_VERSION: ${{ steps.release-version.outputs.version }}
+          PACKAGES_DIR: ${{ runner.temp }}/franz-nuget-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="$PACKAGES_DIR/Franz.Common.DynamoDB.Generators.$EXPECTED_VERSION.nupkg"
+          test -f "$package"
+          python3 scripts/validate_dynamodb_generator_package.py --package "$package" --version "$EXPECTED_VERSION"
+
       - name: Upload NuGet package artifact
         uses: actions/upload-artifact@v4
         with:

@@ -2,7 +2,7 @@
 
 ## Status
 
-**Approved — implementation in progress**
+**Approved — DDB-06A/B/C complete; DDB-06D implementation pending CI verification**
 
 This decision records the approved architecture for DDB-06. It does not claim that the DynamoDB provider is package-wide Native AOT-compatible.
 
@@ -10,8 +10,8 @@ This decision records the approved architecture for DDB-06. It does not claim th
 
 - DDB-06A established the runtime typed value-converter contract.
 - DDB-06B introduced the optional incremental generator, document metadata, constructor binding and stable diagnostics for the initial scalar/value matrix.
-- DDB-06C implements ordered collections, string-keyed dictionaries, explicitly annotated nested documents, explicit DynamoDB SS/NS/BS sets and closed interface polymorphism through registered sealed derived documents. Generated nested serializer instances are reused. Final package-consumption/parity validation remains in progress.
-- DDB-06D retains the bounded Native AOT smoke executable, analyzer packaging and release-governance work.
+- DDB-06C is complete and merged. Ordered collections, string-keyed dictionaries, explicitly annotated nested documents, explicit DynamoDB SS/NS/BS sets and closed interface polymorphism are covered by generated serializer tests, ExtendDB repository integration, manual/generated parity and an isolated NuGet package consumer. The final DDB-06C CI run passed all 12 jobs.
+- DDB-06D adds the bounded Native AOT smoke executable, analyzer-only package validation, diagnostic release-tracking governance and release-workflow validation. Its CI acceptance remains pending.
 - CI status is authoritative for implementation acceptance; the presence of these source changes is not a claim that the checkpoint has passed validation.
 
 ## Context
@@ -123,7 +123,7 @@ DDB-06B introduces the first generated serializer baseline:
 - Generator diagnostics use stable FRZDDB001–FRZDDB008 identifiers.
 - Provider tests compile and exercise generated serializers; a separate generator test project validates unsupported shapes, duplicate names and constructor ambiguity. Both are registered in the solution and CI suite manifest.
 
-DDB-06C adds generated ordered array/list and string-keyed dictionary serialization using native DynamoDB L and M attributes. Null containers remain distinct from empty collections; nullable elements are represented as DynamoDB NULL. Only explicitly supported collection interfaces and scalar element types are accepted. Nested documents, explicit sets and closed interface polymorphism remain subsequent DDB-06C checkpoints. No package-wide Native AOT claim is made.
+DDB-06C adds generated ordered array/list and string-keyed dictionary serialization using native DynamoDB L and M attributes. Null containers remain distinct from empty collections; nullable elements are represented as DynamoDB NULL. Only explicitly supported collection interfaces and scalar element types are accepted. Nested documents, explicit sets and closed interface polymorphism are implemented in DDB-06C and validated through generated serializer and package-consumer coverage. No package-wide Native AOT claim is made.
 
 ### DDB-06C — composite document metadata contracts
 

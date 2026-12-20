@@ -40,7 +40,7 @@ internal sealed class DynamoDbContinuationTokenProtector
                 pair => TokenScalar.FromAttributeValue(pair.Value),
                 StringComparer.Ordinal));
 
-        var payloadBytes = JsonSerializer.SerializeToUtf8Bytes(payload);
+        var payloadBytes = JsonSerializer.SerializeToUtf8Bytes(payload, DynamoDbContinuationTokenJsonContext.Default.TokenPayload);
         var signature = HMACSHA256.HashData(key.Span, payloadBytes);
         return $"{Base64UrlEncode(payloadBytes)}.{Base64UrlEncode(signature)}";
     }
@@ -66,7 +66,7 @@ internal sealed class DynamoDbContinuationTokenProtector
         {
             payloadBytes = Base64UrlDecode(segments[0]);
             suppliedSignature = Base64UrlDecode(segments[1]);
-            payload = JsonSerializer.Deserialize<TokenPayload>(payloadBytes);
+            payload = JsonSerializer.Deserialize(payloadBytes, DynamoDbContinuationTokenJsonContext.Default.TokenPayload);
         }
         catch (Exception exception) when (exception is FormatException or JsonException)
         {
