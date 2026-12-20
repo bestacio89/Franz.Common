@@ -343,7 +343,7 @@ public sealed class DynamoDbGeneratedSerializerTests
         restored.Labels.Should().BeEquivalentTo(source.Labels);
         restored.SequenceNumbers.Should().BeEquivalentTo(source.SequenceNumbers);
         restored.States.Should().BeEquivalentTo(source.States);
-        restored.BinaryDigests.Should().BeEquivalentTo(source.BinaryDigests, options => options.WithStrictOrdering());
+        restored.BinaryDigests.Should().ContainSingle().Which.Should().Equal(1, 2, 3);
         restored.OptionalMeasurements.Should().BeNull();
     }
 
@@ -353,7 +353,7 @@ public sealed class DynamoDbGeneratedSerializerTests
         IDynamoDbDocumentSerializer<GeneratedNativeSetsDocument> serializer =
             new GeneratedNativeSetsDocumentDynamoDbDocumentSerializer();
 
-        var empty = new GeneratedNativeSetsDocument { Labels = [] };
+        var empty = new GeneratedNativeSetsDocument { Labels = new HashSet<string>() };
         Action serializeEmpty = () => serializer.Serialize(empty);
         serializeEmpty.Should().Throw<ArgumentException>().WithMessage("*sets cannot be empty*");
 
