@@ -105,7 +105,7 @@ public sealed class ServiceCollectionExtensionsTests
   {
     var configuration = CreateConfiguration(("Database:Provider", "dynamodb"));
 
-    var action = () => ServiceCollectionExtensions.AddDynamoDbDatabase(null!, configuration);
+    var action = () => ((IServiceCollection)null!).AddDynamoDbDatabase(configuration);
 
     action.Should().Throw<ArgumentNullException>().WithParameterName("services");
   }
