@@ -364,6 +364,11 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             .Append(" : global::Franz.Common.DynamoDB.Documents.IDynamoDbDocumentSerializer<")
             .Append(typeName).AppendLine(">");
         builder.AppendLine("{");
+        foreach (var derived in derivedTypes)
+        {
+            builder.Append("    private static readonly ").Append(SerializerTypeName(derived.Type)).Append(' ')
+                .Append(SerializerFieldName(derived.Type)).Append(" = new();").AppendLine();
+        }
         builder.Append("    public global::System.Collections.Generic.Dictionary<string, global::Amazon.DynamoDBv2.Model.AttributeValue> Serialize(")
             .Append(typeName).AppendLine(" value)");
         builder.AppendLine("    {");
@@ -372,9 +377,8 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         builder.AppendLine("        {");
         foreach (var derived in derivedTypes)
         {
-            var derivedName = derived.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            builder.Append("            ").Append(derivedName).Append(" typed => new ")
-                .Append(SerializerTypeName(derived.Type)).Append("().Serialize(typed),").AppendLine();
+            builder.Append("            ").Append(derived.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                .Append(" typed => ").Append(SerializerFieldName(derived.Type)).Append(".Serialize(typed),").AppendLine();
         }
         builder.AppendLine("            _ => throw new global::System.NotSupportedException(\"Runtime type is not registered in the closed DynamoDB polymorphic contract.\")");
         builder.AppendLine("        };");
@@ -403,8 +407,8 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         builder.AppendLine("        {");
         foreach (var derived in derivedTypes)
         {
-            builder.Append("            ").Append(Literal(derived.Discriminator)).Append(" => new ")
-                .Append(SerializerTypeName(derived.Type)).Append("().Deserialize(payload),").AppendLine();
+            builder.Append("            ").Append(Literal(derived.Discriminator)).Append(" => ")
+                .Append(SerializerFieldName(derived.Type)).Append(".Deserialize(payload),").AppendLine();
         }
         builder.AppendLine("            _ => throw new global::System.FormatException(\"DynamoDB polymorphic discriminator is unknown.\")");
         builder.AppendLine("        };");
@@ -493,6 +497,11 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         builder.AppendLine("        foreach (var entry in attribute.M) values.Add(entry.Key, deserialize(entry.Value));");
         builder.AppendLine("        return values;");
         builder.AppendLine("    }");
+        foreach (var nestedType in GetSerializerTypes(properties.Select(property => property.Symbol.Type)))
+        {
+            builder.Append("    private static readonly ").Append(SerializerTypeName(nestedType)).Append(' ')
+                .Append(SerializerFieldName(nestedType)).Append(" = new();").AppendLine();
+        }
         foreach (var property in properties.Where(property => property.Converter is not null))
         {
             builder.Append("    private readonly ").Append(property.Converter!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
@@ -642,9 +651,9 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         if (name == "System.DateTimeOffset") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToUniversalTime().ToString(\"O\", global::System.Globalization.CultureInfo.InvariantCulture) }";
         if (actual.TypeKind == TypeKind.Enum) return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToString() }";
         if (actual is INamedTypeSymbol polymorphicType && HasAttribute(polymorphicType, PolymorphicDocumentAttribute))
-            return "new global::Amazon.DynamoDBv2.Model.AttributeValue { M = new " + SerializerTypeName(polymorphicType) + "().Serialize(" + expression + ") }";
+            return "new global::Amazon.DynamoDBv2.Model.AttributeValue { M = " + SerializerFieldName(polymorphicType) + ".Serialize(" + expression + ") }";
         if (actual is INamedTypeSymbol documentType && HasAttribute(documentType, DocumentAttribute))
-            return "new global::Amazon.DynamoDBv2.Model.AttributeValue { M = new " + SerializerTypeName(documentType) + "().Serialize(" + expression + ") }";
+            return "new global::Amazon.DynamoDBv2.Model.AttributeValue { M = " + SerializerFieldName(documentType) + ".Serialize(" + expression + ") }";
         return "throw new global::System.NotSupportedException()";
     }
 
@@ -683,9 +692,9 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         if (actual.TypeKind == TypeKind.Enum) conversion = "global::System.Enum.Parse<" + actual.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(" + attribute + ".S!, false)";
         if (IsByteArray(actual)) conversion = attribute + ".B is null ? throw new global::System.FormatException(\"Expected DynamoDB Binary attribute.\") : " + attribute + ".B.ToArray()";
         if (actual is INamedTypeSymbol polymorphicDocumentType && HasAttribute(polymorphicDocumentType, PolymorphicDocumentAttribute))
-            conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB polymorphic document map attribute.\") : new " + SerializerTypeName(polymorphicDocumentType) + "().Deserialize(" + attribute + ".M)";
+            conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB polymorphic document map attribute.\") : " + SerializerFieldName(polymorphicDocumentType) + ".Deserialize(" + attribute + ".M)";
         if (actual is INamedTypeSymbol nestedDocumentType && HasAttribute(nestedDocumentType, DocumentAttribute))
-            conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB nested document map attribute.\") : new " + SerializerTypeName(nestedDocumentType) + "().Deserialize(" + attribute + ".M)";
+            conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB nested document map attribute.\") : " + SerializerFieldName(nestedDocumentType) + ".Deserialize(" + attribute + ".M)";
         if (conversion is null) return "throw new global::System.NotSupportedException()";
         var guard = field == "BOOL" ? attribute + ".BOOL.HasValue" : field == "B" ? attribute + ".B is not null" : attribute + "." + field + " is not null";
         var result = "(" + guard + " ? " + conversion + " : throw new global::System.FormatException(\"DynamoDB attribute has an unexpected or missing type.\") )";
@@ -935,6 +944,48 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
     private static bool IsSupported(ITypeSymbol type)
         => IsSupportedValue(type) || TryGetCollectionShape(type, out _, out _);
+
+    private static IEnumerable<INamedTypeSymbol> GetSerializerTypes(IEnumerable<ITypeSymbol> propertyTypes)
+    {
+        var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var propertyType in propertyTypes)
+        {
+            foreach (var serializerType in GetSerializerTypes(propertyType))
+            {
+                if (seen.Add(serializerType))
+                    yield return serializerType;
+            }
+        }
+    }
+
+    private static IEnumerable<INamedTypeSymbol> GetSerializerTypes(ITypeSymbol type)
+    {
+        var actual = NullableUnderlying(type);
+        if (actual is IArrayTypeSymbol array)
+        {
+            foreach (var nested in GetSerializerTypes(array.ElementType))
+                yield return nested;
+            yield break;
+        }
+
+        if (actual is not INamedTypeSymbol named)
+            yield break;
+
+        if (HasAttribute(named, DocumentAttribute) || HasAttribute(named, PolymorphicDocumentAttribute))
+        {
+            yield return named;
+            yield break;
+        }
+
+        foreach (var argument in named.TypeArguments)
+        {
+            foreach (var nested in GetSerializerTypes(argument))
+                yield return nested;
+        }
+    }
+
+    private static string SerializerFieldName(INamedTypeSymbol serializerType)
+        => "_nestedSerializer_" + Safe(serializerType.ToDisplayString());
 
     private static string SerializerTypeName(INamedTypeSymbol documentType)
     {
