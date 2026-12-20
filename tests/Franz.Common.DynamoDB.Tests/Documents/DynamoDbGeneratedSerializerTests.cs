@@ -90,17 +90,11 @@ public sealed class GeneratedNativeSetsDocument
     public HashSet<GeneratedPaymentState> States { get; init; } = [];
 
     [DynamoDbSet]
-    public IReadOnlySet<byte[]> BinaryDigests { get; init; } = new HashSet<byte[]>(ByteArrayEqualityComparer.Instance);
+    public IReadOnlySet<byte[]> BinaryDigests { get; init; } = new HashSet<byte[]>();
 
     [DynamoDbSet]
     public HashSet<double>? OptionalMeasurements { get; init; }
 
-    private sealed class ByteArrayEqualityComparer : IEqualityComparer<byte[]>
-    {
-        public static ByteArrayEqualityComparer Instance { get; } = new();
-        public bool Equals(byte[]? left, byte[]? right) => left is not null && right is not null && left.AsSpan().SequenceEqual(right);
-        public int GetHashCode(byte[] value) => value.Aggregate(17, static (hash, item) => unchecked(hash * 31 + item));
-    }
 }
 
 public sealed class DynamoDbGeneratedSerializerTests
@@ -230,7 +224,7 @@ public sealed class DynamoDbGeneratedSerializerTests
             Labels = new HashSet<string>(StringComparer.Ordinal) { "priority", "expedited" },
             SequenceNumbers = new HashSet<int> { 2, 5, 8 },
             States = [GeneratedPaymentState.Pending, GeneratedPaymentState.Settled],
-            BinaryDigests = new HashSet<byte[]>(ByteArrayEqualityComparer.Instance)
+            BinaryDigests = new HashSet<byte[]>
             {
                 new byte[] { 1, 2, 3 }
             },

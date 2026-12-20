@@ -151,6 +151,14 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             }
 
             var converter = GetTypeArgument(property, ConverterAttribute);
+            if (isSet && converter is not null)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InvalidSetMetadata,
+                    property.Locations.FirstOrDefault(), property.Name));
+                hasErrors = true;
+                continue;
+            }
+
             if (converter is not null && !IsValidConverter(converter, property.Type))
             {
                 context.ReportDiagnostic(Diagnostic.Create(InvalidConverter, property.Locations.FirstOrDefault(),
@@ -159,7 +167,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
                 continue;
             }
 
-            if (converter is null && !IsSupported(property.Type))
+            if (converter is null && !isSet && !IsSupported(property.Type))
             {
                 context.ReportDiagnostic(Diagnostic.Create(UnsupportedType, property.Locations.FirstOrDefault(),
                     property.Name, property.Type.ToDisplayString()));
