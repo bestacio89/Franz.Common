@@ -265,7 +265,7 @@ public sealed class DynamoDbGeneratedSerializerTests
 
         var duplicateBinary = new GeneratedNativeSetsDocument
         {
-            BinaryDigests = new HashSet<byte[]>(ByteArrayEqualityComparer.Instance)
+            BinaryDigests = new HashSet<byte[]>
             {
                 new byte[] { 4, 5 },
                 new byte[] { 4, 5 }
