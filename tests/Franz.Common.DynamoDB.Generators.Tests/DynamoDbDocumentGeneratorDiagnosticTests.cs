@@ -157,7 +157,7 @@ public sealed class DynamoDbDocumentGeneratorDiagnosticTests
     {
         const string source = """
             using Franz.Common.DynamoDB.Documents;
-            [DynamoDbPolymorphicDocument("kind")]
+            [DynamoDbPolymorphicDocument("Kind")]
             [DynamoDbDerivedType(typeof(Card), "card")]
             public interface IPayment { }
             [DynamoDbDocument]
