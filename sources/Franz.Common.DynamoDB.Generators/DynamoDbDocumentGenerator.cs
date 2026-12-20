@@ -346,7 +346,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(discriminator) || !discriminators.Add(discriminator))
+            if (string.IsNullOrWhiteSpace(discriminator) || !discriminators.Add(discriminator!))
             {
                 context.ReportDiagnostic(Diagnostic.Create(DuplicateDiscriminator,
                     symbol.Locations.FirstOrDefault(), symbol.ToDisplayString(), discriminator ?? "<null>"));
@@ -410,7 +410,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         }
         builder.AppendLine("            _ => throw new global::System.NotSupportedException(\"Runtime type is not registered in the closed DynamoDB polymorphic contract.\")");
         builder.AppendLine("        };");
-        builder.Append("        attributes.Add(").Append(Literal(discriminatorName))
+        builder.Append("        attributes.Add(").Append(Literal(discriminatorName!))
             .Append(", new global::Amazon.DynamoDBv2.Model.AttributeValue { S = value switch").AppendLine();
         builder.AppendLine("        {");
         foreach (var derived in derivedTypes)
@@ -568,13 +568,13 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
                 {
                     builder.Append(member).Append(" is null ? new global::Amazon.DynamoDBv2.Model.AttributeValue { NULL = true } : ")
                         .Append("((global::Franz.Common.DynamoDB.Documents.IDynamoDbValueConverter<")
-                        .Append(property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                        .Append(DisplayType(property.Symbol.Type))
                         .Append(">)_converter_").Append(Safe(property.Symbol.Name)).Append(").ToAttributeValue(").Append(member).AppendLine(");");
                 }
                 else
                 {
                     builder.Append("((global::Franz.Common.DynamoDB.Documents.IDynamoDbValueConverter<")
-                        .Append(property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                        .Append(DisplayType(property.Symbol.Type))
                         .Append(">)_converter_").Append(Safe(property.Symbol.Name)).Append(").ToAttributeValue(").Append(member).AppendLine(");");
                 }
             }
@@ -597,7 +597,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         foreach (var property in properties)
         {
             var local = "value_" + Safe(property.Symbol.Name);
-            builder.Append("        ").Append(property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+            builder.Append("        ").Append(DisplayType(property.Symbol.Type))
                 .Append(' ').Append(local).AppendLine(" = default!;");
             builder.Append("        if (!attributes.TryGetValue(").Append(Literal(property.Name)).Append(", out var attribute_")
                 .Append(Safe(property.Symbol.Name)).AppendLine("))");
@@ -623,7 +623,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
                     builder.Append("attribute_").Append(Safe(property.Symbol.Name)).Append(".NULL == true ? default : ");
                 }
                 builder.Append("((global::Franz.Common.DynamoDB.Documents.IDynamoDbValueConverter<")
-                    .Append(property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                    .Append(DisplayType(property.Symbol.Type))
                     .Append(">)_converter_").Append(Safe(property.Symbol.Name)).Append(").FromAttributeValue(attribute_")
                     .Append(Safe(property.Symbol.Name)).AppendLine(");");
             }
@@ -702,7 +702,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             : "S";
         var conversion = actual.SpecialType switch
         {
-            SpecialType.System_String => attribute + ".S",
+            SpecialType.System_String => attribute + ".S!",
             SpecialType.System_Boolean => attribute + ".BOOL ?? throw new global::System.FormatException(\"Expected DynamoDB BOOL attribute.\")",
             SpecialType.System_Byte => "byte.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
             SpecialType.System_SByte => "sbyte.Parse(" + attribute + ".N!, global::System.Globalization.CultureInfo.InvariantCulture)",
@@ -723,15 +723,15 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         if (actual.TypeKind == TypeKind.Enum) conversion = "global::System.Enum.Parse<" + actual.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(" + attribute + ".S!, false)";
         if (IsByteArray(actual)) conversion = attribute + ".B is null ? throw new global::System.FormatException(\"Expected DynamoDB Binary attribute.\") : " + attribute + ".B.ToArray()";
         if (actual is INamedTypeSymbol polymorphicDocumentType && HasAttribute(polymorphicDocumentType, PolymorphicDocumentAttribute))
-            conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB polymorphic document map attribute.\") : " + SerializerFieldName(polymorphicDocumentType) + ".Deserialize(" + attribute + ".M)";
+            conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB polymorphic document map attribute.\") : " + SerializerFieldName(polymorphicDocumentType) + ".Deserialize(" + attribute + ".M!)";
         if (actual is INamedTypeSymbol nestedDocumentType && HasAttribute(nestedDocumentType, DocumentAttribute))
-            conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB nested document map attribute.\") : " + SerializerFieldName(nestedDocumentType) + ".Deserialize(" + attribute + ".M)";
+            conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB nested document map attribute.\") : " + SerializerFieldName(nestedDocumentType) + ".Deserialize(" + attribute + ".M!)";
         if (conversion is null) return "throw new global::System.NotSupportedException()";
         var guard = field == "BOOL" ? attribute + ".BOOL.HasValue" : field == "B" ? attribute + ".B is not null" : attribute + "." + field + " is not null";
         var result = "(" + guard + " ? " + conversion + " : throw new global::System.FormatException(\"DynamoDB attribute has an unexpected or missing type.\") )";
         return nullable
             ? "(" + attribute + ".NULL == true ? default("
-                + type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ") : " + result + ")"
+                + DisplayType(type) + ") : " + result + ")"
             : result;
     }
 
@@ -780,7 +780,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
                 ? "item => global::System.Enum.Parse<" + actual.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(item, false)"
                 : "item => " + ParseSetNumber(actual, "item");
             expression = (isNumber ? "ReadNumberSet" : "ReadStringSet") + "<"
-                + elementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">("
+                + DisplayType(elementType) + ">("
                 + attribute + ", " + parser + ")";
         }
 
@@ -789,7 +789,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         var guard = attribute + "." + field + " is not null";
         var read = "(" + guard + " ? " + expression + " : throw new global::System.FormatException(\"DynamoDB attribute has an unexpected or missing set type.\"))";
         return nullable
-            ? "(" + attribute + ".NULL == true ? default(" + property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ") : " + read + ")"
+            ? "(" + attribute + ".NULL == true ? default(" + DisplayType(property.Symbol.Type) + ") : " + read + ")"
             : read;
     }
 
@@ -886,14 +886,14 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         if (kind == CollectionKind.Dictionary)
         {
             var item = "entry_" + Safe(property.Symbol.Name);
-            expression = "ReadDictionary<" + elementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+            expression = "ReadDictionary<" + DisplayType(elementType)
                 + ">(" + attribute + ", " + item + " => "
                 + FromAttribute(elementType, item, false) + ")";
         }
         else
         {
             var item = "item_" + Safe(property.Symbol.Name);
-            var listExpression = "ReadList<" + elementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+            var listExpression = "ReadList<" + DisplayType(elementType)
                 + ">(" + attribute + ", " + item + " => " + FromAttribute(elementType, item, false) + ")";
             expression = kind == CollectionKind.Array
                 ? "global::System.Linq.Enumerable.ToArray(" + listExpression + ")"
@@ -904,7 +904,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             && property.Symbol.Type.NullableAnnotation == NullableAnnotation.Annotated;
         return nullableContainer
             ? "(" + attribute + ".NULL == true ? default("
-                + property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ") : " + expression + ")"
+                + DisplayType(property.Symbol.Type) + ") : " + expression + ")"
             : expression;
     }
 
@@ -1024,6 +1024,11 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             builder.Append(value.ToString("X2", CultureInfo.InvariantCulture));
         return "_nestedSerializer_" + builder;
     }
+
+    private static string DisplayType(ITypeSymbol type)
+        => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
+            SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions
+            | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier));
 
     private static string SerializerTypeName(INamedTypeSymbol documentType)
     {
