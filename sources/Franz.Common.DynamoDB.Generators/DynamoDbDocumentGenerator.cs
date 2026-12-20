@@ -215,6 +215,20 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             .Append(" : global::Franz.Common.DynamoDB.Documents.IDynamoDbDocumentSerializer<")
             .Append(typeName).AppendLine(">");
         builder.AppendLine("{");
+        builder.AppendLine("    private static global::System.Collections.Generic.List<T> ReadList<T>(global::Amazon.DynamoDBv2.Model.AttributeValue attribute, global::System.Func<global::Amazon.DynamoDBv2.Model.AttributeValue, T> deserialize)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        if (attribute.L is null) throw new global::System.FormatException(\\"Expected DynamoDB list attribute.\\");");
+        builder.AppendLine("        var values = new global::System.Collections.Generic.List<T>(attribute.L.Count);");
+        builder.AppendLine("        foreach (var item in attribute.L) values.Add(deserialize(item));");
+        builder.AppendLine("        return values;");
+        builder.AppendLine("    }");
+        builder.AppendLine("    private static global::System.Collections.Generic.Dictionary<string, T> ReadDictionary<T>(global::Amazon.DynamoDBv2.Model.AttributeValue attribute, global::System.Func<global::Amazon.DynamoDBv2.Model.AttributeValue, T> deserialize)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        if (attribute.M is null) throw new global::System.FormatException(\\"Expected DynamoDB map attribute.\\");");
+        builder.AppendLine("        var values = new global::System.Collections.Generic.Dictionary<string, T>(attribute.M.Count, global::System.StringComparer.Ordinal);");
+        builder.AppendLine("        foreach (var entry in attribute.M) values.Add(entry.Key, deserialize(entry.Value));");
+        builder.AppendLine("        return values;");
+        builder.AppendLine("    }");
         foreach (var property in properties.Where(property => property.Converter is not null))
         {
             builder.Append("    private readonly ").Append(property.Converter!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
@@ -440,23 +454,19 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         string expression;
         if (kind == CollectionKind.Dictionary)
         {
-            var pair = "entry_" + Safe(property.Symbol.Name);
-            expression = "new global::System.Collections.Generic.Dictionary<string, "
-                + elementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-                + ">(global::System.Linq.Enumerable.ToDictionary("
-                + attribute + ".M ?? throw new global::System.FormatException(\"Expected DynamoDB map attribute.\"), "
-                + pair + " => " + pair + ".Key, " + pair + " => "
-                + FromAttribute(elementType, pair + ".Value", false)
-                + ", global::System.StringComparer.Ordinal))";
+            var item = "entry_" + Safe(property.Symbol.Name);
+            expression = "ReadDictionary<" + elementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+                + ">(" + attribute + ", " + item + " => "
+                + FromAttribute(elementType, item + ".Value", false) + ")";
         }
         else
         {
             var item = "item_" + Safe(property.Symbol.Name);
-            var materializer = kind == CollectionKind.Array ? "ToArray" : "ToList";
-            expression = "global::System.Linq.Enumerable." + materializer
-                + "(global::System.Linq.Enumerable.Select("
-                + attribute + ".L ?? throw new global::System.FormatException(\"Expected DynamoDB list attribute.\"), "
-                + item + " => " + FromAttribute(elementType, item, false) + "))";
+            var listExpression = "ReadList<" + elementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+                + ">(" + attribute + ", " + item + " => " + FromAttribute(elementType, item, false) + ")";
+            expression = kind == CollectionKind.Array
+                ? "global::System.Linq.Enumerable.ToArray(" + listExpression + ")"
+                : listExpression;
         }
 
         var nullableContainer = property.Symbol.Type.IsReferenceType
