@@ -274,7 +274,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             }
             else
             {
-                builder.Append(ToAttribute(property.Symbol.Type, member)).AppendLine(";");
+                builder.Append(ToAttributeForProperty(property, member)).AppendLine(";");
             }
         }
         builder.AppendLine("        return attributes;");
@@ -457,7 +457,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             var item = "entry_" + Safe(property.Symbol.Name);
             expression = "ReadDictionary<" + elementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
                 + ">(" + attribute + ", " + item + " => "
-                + FromAttribute(elementType, item + ".Value", false) + ")";
+                + FromAttribute(elementType, item, false) + ")";
         }
         else
         {
