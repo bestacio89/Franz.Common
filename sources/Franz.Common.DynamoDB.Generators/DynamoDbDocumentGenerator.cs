@@ -723,9 +723,9 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         }
 
         var formatter = actual.SpecialType == SpecialType.System_Single
-            ? "item => global::System.Single.IsFinite(item) ? item.ToString(global::System.Globalization.CultureInfo.InvariantCulture) : throw new global::System.ArgumentOutOfRangeException(\\"value\\", \\"DynamoDB numbers must be finite.\\")"
+            ? "item => global::System.Single.IsFinite(item) ? item.ToString(global::System.Globalization.CultureInfo.InvariantCulture) : throw new global::System.ArgumentOutOfRangeException(\"value\", \"DynamoDB numbers must be finite.\")"
             : actual.SpecialType == SpecialType.System_Double
-                ? "item => global::System.Double.IsFinite(item) ? item.ToString(global::System.Globalization.CultureInfo.InvariantCulture) : throw new global::System.ArgumentOutOfRangeException(\\"value\\", \\"DynamoDB numbers must be finite.\\")"
+                ? "item => global::System.Double.IsFinite(item) ? item.ToString(global::System.Globalization.CultureInfo.InvariantCulture) : throw new global::System.ArgumentOutOfRangeException(\"value\", \"DynamoDB numbers must be finite.\")"
                 : "item => item.ToString(global::System.Globalization.CultureInfo.InvariantCulture)";
         return "WriteNumberSet(" + expression + ", " + formatter + ")";
     }
