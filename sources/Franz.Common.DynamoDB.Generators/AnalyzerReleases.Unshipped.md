@@ -1,0 +1,15 @@
+; Unshipped analyzer releases
+; https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
+
+## Unshipped
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+FRZDDB001 | DynamoDB.Serialization | Error | Invalid DynamoDB document target.
+FRZDDB002 | DynamoDB.Serialization | Error | Unsupported inherited document shape.
+FRZDDB003 | DynamoDB.Serialization | Error | Duplicate persisted DynamoDB attribute name.
+FRZDDB004 | DynamoDB.Serialization | Error | Unsupported DynamoDB property type.
+FRZDDB005 | DynamoDB.Serialization | Error | Ambiguous public constructor binding.
+FRZDDB006 | DynamoDB.Serialization | Error | Missing eligible deserialization constructor.
+FRZDDB007 | DynamoDB.Serialization | Error | Invalid typed value converter.
+FRZDDB008 | DynamoDB.Serialization | Error | Inaccessible or non-assignable persisted property.
