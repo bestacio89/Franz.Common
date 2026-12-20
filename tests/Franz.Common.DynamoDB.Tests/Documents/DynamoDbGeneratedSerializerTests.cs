@@ -41,6 +41,32 @@ public sealed class GeneratedCompositeCollectionsDocument
     public IReadOnlyList<Guid> Identifiers { get; init; } = [];
 }
 
+[DynamoDbDocument]
+public sealed class GeneratedAddressDocument
+{
+    public GeneratedAddressDocument(string city) => City = city;
+    public string City { get; }
+    public string? PostalCode { get; init; }
+}
+
+[DynamoDbDocument]
+public sealed class GeneratedLineItemDocument
+{
+    public GeneratedLineItemDocument(string sku, int quantity) { Sku = sku; Quantity = quantity; }
+    public string Sku { get; }
+    public int Quantity { get; }
+}
+
+[DynamoDbDocument]
+public sealed class GeneratedNestedOrderDocument
+{
+    public GeneratedNestedOrderDocument(string orderId) => OrderId = orderId;
+    public string OrderId { get; }
+    public GeneratedAddressDocument? ShippingAddress { get; init; }
+    public List<GeneratedLineItemDocument> Items { get; init; } = [];
+    public Dictionary<string, GeneratedAddressDocument> Locations { get; init; } = new(StringComparer.Ordinal);
+}
+
 public sealed class DynamoDbGeneratedSerializerTests
 {
     [Fact]
@@ -135,6 +161,27 @@ public sealed class DynamoDbGeneratedSerializerTests
         restored.Metadata.Should().BeEquivalentTo(source.Metadata);
         restored.OptionalNumbers.Should().Equal(source.OptionalNumbers);
         restored.Identifiers.Should().Equal(source.Identifiers);
+    }
+
+    [Fact]
+    public void GeneratedSerializer_RoundTripsNestedDocumentsInPropertiesCollectionsAndDictionaries()
+    {
+        IDynamoDbDocumentSerializer<GeneratedNestedOrderDocument> serializer = new GeneratedNestedOrderDocumentDynamoDbDocumentSerializer();
+        var source = new GeneratedNestedOrderDocument("ORD-NESTED")
+        {
+            ShippingAddress = new GeneratedAddressDocument("Toulouse") { PostalCode = "31000" },
+            Items = [new GeneratedLineItemDocument("SKU-1", 2), new GeneratedLineItemDocument("SKU-2", 4)],
+            Locations = new Dictionary<string, GeneratedAddressDocument>(StringComparer.Ordinal) { ["warehouse"] = new GeneratedAddressDocument("Lyon") }
+        };
+        var attributes = serializer.Serialize(source);
+        var restored = serializer.Deserialize(attributes);
+        attributes["ShippingAddress"].M.Should().ContainKey("City");
+        attributes["Items"].L.Should().HaveCount(2);
+        attributes["Locations"].M.Should().ContainKey("warehouse");
+        restored.ShippingAddress!.City.Should().Be("Toulouse");
+        restored.ShippingAddress.PostalCode.Should().Be("31000");
+        restored.Items.Should().BeEquivalentTo(source.Items);
+        restored.Locations["warehouse"].City.Should().Be("Lyon");
     }
 
     [Fact]

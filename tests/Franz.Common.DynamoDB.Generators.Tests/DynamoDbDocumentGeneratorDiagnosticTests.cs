@@ -72,6 +72,22 @@ public sealed class DynamoDbDocumentGeneratorDiagnosticTests
         diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB005");
     }
 
+    [Fact]
+    public void ReportsRecursiveNestedDocumentGraphs()
+    {
+        const string source = """
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbDocument]
+            public sealed class RecursiveDocument
+            {
+                public RecursiveDocument() { }
+                public RecursiveDocument? Parent { get; set; }
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB010");
+    }
+
     private static Diagnostic[] RunGenerator(string source)
     {
         var platformAssemblies = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;

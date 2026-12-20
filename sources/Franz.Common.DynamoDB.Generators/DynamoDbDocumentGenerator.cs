@@ -60,6 +60,11 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         "Persisted property '{0}' must be public, non-static, non-indexed, readable and writable or constructor-bound",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
+    private static readonly DiagnosticDescriptor RecursiveDocumentGraph = new(
+        "FRZDDB010", "Recursive DynamoDB document graph",
+        "Document '{0}' participates in a recursive nested document graph, which is not supported",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
     private static readonly DiagnosticDescriptor UnsupportedSetMetadata = new(
         "FRZDDB009", "Unsupported DynamoDB set metadata",
         "Property '{0}' declares DynamoDbSet, but explicit DynamoDB set serialization is not part of the current generator checkpoint",
@@ -82,6 +87,12 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             || symbol.TypeKind != TypeKind.Class || symbol.DeclaredAccessibility != Accessibility.Public)
         {
             context.ReportDiagnostic(Diagnostic.Create(InvalidTarget, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString()));
+            return;
+        }
+
+        if (ContainsRecursiveDocumentGraph(symbol))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(RecursiveDocumentGraph, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString()));
             return;
         }
 
@@ -366,6 +377,8 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         if (name == "System.DateTime") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = (" + expression + ".Kind == global::System.DateTimeKind.Utc ? " + expression + " : throw new global::System.ArgumentException(\"DynamoDB DateTime values must have DateTimeKind.Utc.\")).ToString(\"O\", global::System.Globalization.CultureInfo.InvariantCulture) }";
         if (name == "System.DateTimeOffset") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToUniversalTime().ToString(\"O\", global::System.Globalization.CultureInfo.InvariantCulture) }";
         if (actual.TypeKind == TypeKind.Enum) return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToString() }";
+        if (actual is INamedTypeSymbol documentType && HasAttribute(documentType, DocumentAttribute))
+            return "new global::Amazon.DynamoDBv2.Model.AttributeValue { M = new " + SerializerTypeName(documentType) + "().Serialize(" + expression + ") }";
         return "throw new global::System.NotSupportedException()";
     }
 
@@ -378,6 +391,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             : actual.SpecialType == SpecialType.System_Boolean ? "BOOL"
             : IsNumeric(actual) ? "N"
             : IsByteArray(actual) ? "B"
+            : actual is INamedTypeSymbol documentType && HasAttribute(documentType, DocumentAttribute) ? "M"
             : "S";
         var conversion = actual.SpecialType switch
         {
@@ -401,6 +415,8 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         if (actual.ToDisplayString() == "System.DateTimeOffset") conversion = "global::System.DateTimeOffset.Parse(" + attribute + ".S!, global::System.Globalization.CultureInfo.InvariantCulture, global::System.Globalization.DateTimeStyles.RoundtripKind)";
         if (actual.TypeKind == TypeKind.Enum) conversion = "global::System.Enum.Parse<" + actual.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(" + attribute + ".S!, false)";
         if (IsByteArray(actual)) conversion = attribute + ".B is null ? throw new global::System.FormatException(\"Expected DynamoDB Binary attribute.\") : " + attribute + ".B.ToArray()";
+        if (actual is INamedTypeSymbol documentType && HasAttribute(documentType, DocumentAttribute))
+            conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB nested document map attribute.\") : new " + SerializerTypeName(documentType) + "().Deserialize(" + attribute + ".M)";
         if (conversion is null) return "throw new global::System.NotSupportedException()";
         var guard = field == "BOOL" ? attribute + ".BOOL.HasValue" : field == "B" ? attribute + ".B is not null" : attribute + "." + field + " is not null";
         var result = "(" + guard + " ? " + conversion + " : throw new global::System.FormatException(\"DynamoDB attribute has an unexpected or missing type.\") )";
@@ -482,7 +498,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         {
             kind = CollectionKind.Array;
             elementType = array.ElementType;
-            return IsSupportedScalar(elementType);
+            return IsSupportedValue(elementType);
         }
 
         if (type is not INamedTypeSymbol named || named.TypeArguments.Length is not (1 or 2))
@@ -500,7 +516,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         {
             kind = CollectionKind.Dictionary;
             elementType = named.TypeArguments[1];
-            return IsSupportedScalar(elementType);
+            return IsSupportedValue(elementType);
         }
 
         if (named.TypeArguments.Length == 1 && definition is
@@ -513,7 +529,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         {
             kind = CollectionKind.List;
             elementType = named.TypeArguments[0];
-            return IsSupportedScalar(elementType);
+            return IsSupportedValue(elementType);
         }
 
         kind = CollectionKind.None;
@@ -533,8 +549,63 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             || actual.ToDisplayString() is "System.Guid" or "System.DateTime" or "System.DateTimeOffset";
     }
 
+    private static bool IsSupportedValue(ITypeSymbol type)
+    {
+        var actual = NullableUnderlying(type);
+        return IsSupportedScalar(actual)
+            || actual is INamedTypeSymbol documentType && HasAttribute(documentType, DocumentAttribute);
+    }
+
     private static bool IsSupported(ITypeSymbol type)
-        => IsSupportedScalar(type) || TryGetCollectionShape(type, out _, out _);
+        => IsSupportedValue(type) || TryGetCollectionShape(type, out _, out _);
+
+    private static string SerializerTypeName(INamedTypeSymbol documentType)
+    {
+        var nonNullableType = documentType.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+        var ns = nonNullableType.ContainingNamespace.IsGlobalNamespace ? string.Empty : nonNullableType.ContainingNamespace.ToDisplayString() + ".";
+        return "global::" + ns + nonNullableType.Name + "DynamoDbDocumentSerializer";
+    }
+
+    private static bool ContainsRecursiveDocumentGraph(INamedTypeSymbol root)
+    {
+        var active = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var completed = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        return Visit(root, active, completed);
+    }
+
+    private static bool Visit(INamedTypeSymbol current, HashSet<INamedTypeSymbol> active, HashSet<INamedTypeSymbol> completed)
+    {
+        if (active.Contains(current)) return true;
+        if (completed.Contains(current)) return false;
+        active.Add(current);
+        foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
+        {
+            if (HasAttribute(property, IgnoreAttribute)) continue;
+            foreach (var nested in GetNestedDocumentTypes(property.Type))
+                if (Visit(nested, active, completed)) return true;
+        }
+        active.Remove(current);
+        completed.Add(current);
+        return false;
+    }
+
+    private static IEnumerable<INamedTypeSymbol> GetNestedDocumentTypes(ITypeSymbol type)
+    {
+        var actual = NullableUnderlying(type);
+        if (actual is IArrayTypeSymbol array)
+        {
+            foreach (var nested in GetNestedDocumentTypes(array.ElementType)) yield return nested;
+            yield break;
+        }
+        if (actual is not INamedTypeSymbol named) yield break;
+        if (HasAttribute(named, DocumentAttribute))
+        {
+            yield return named;
+            yield break;
+        }
+        foreach (var argument in named.TypeArguments)
+            foreach (var nested in GetNestedDocumentTypes(argument)) yield return nested;
+    }
 
     private static bool IsByteArray(ITypeSymbol type)
         => type is IArrayTypeSymbol array && array.Rank == 1 && array.ElementType.SpecialType == SpecialType.System_Byte;
