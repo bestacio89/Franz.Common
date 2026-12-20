@@ -82,7 +82,7 @@ internal static class DynamoDbAotSmoke
 
         try
         {
-            using var configuration = new ConfigurationBuilder()
+            var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["AWS:Region"] = "us-east-1",
