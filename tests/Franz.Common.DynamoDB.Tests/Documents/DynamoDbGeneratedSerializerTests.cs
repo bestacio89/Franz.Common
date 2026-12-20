@@ -385,6 +385,19 @@ public sealed class DynamoDbGeneratedSerializerTests
     }
 
     [Fact]
+    public void GeneratedSerializer_RejectsNullNonNullableSetContainers()
+    {
+        IDynamoDbDocumentSerializer<GeneratedNativeSetsDocument> serializer =
+            new GeneratedNativeSetsDocumentDynamoDbDocumentSerializer();
+        var source = new GeneratedNativeSetsDocument { Labels = null! };
+
+        Action serialize = () => serializer.Serialize(source);
+
+        serialize.Should().Throw<ArgumentNullException>()
+            .WithParameterName("values");
+    }
+
+    [Fact]
     public void GeneratedSerializer_RejectsNullStringSetElements()
     {
         IDynamoDbDocumentSerializer<GeneratedNativeSetsDocument> serializer =
