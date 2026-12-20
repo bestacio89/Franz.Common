@@ -209,7 +209,7 @@ public sealed class DynamoDbDocumentGeneratorDiagnosticTests
     [InlineData("__franz_version")]
     public void ReportsInvalidPersistedAttributeNames(string persistedName)
     {
-        var source = $"""
+        var source = $$"""
             using Franz.Common.DynamoDB.Documents;
             [DynamoDbDocument]
             public sealed class InvalidAttributeNameDocument
