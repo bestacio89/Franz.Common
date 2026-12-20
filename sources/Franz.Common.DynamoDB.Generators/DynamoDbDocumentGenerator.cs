@@ -89,22 +89,22 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
     private static readonly DiagnosticDescriptor InvalidPolymorphicInterface = new(
         "FRZDDB012", "Invalid polymorphic DynamoDB interface",
-        "Polymorphic DynamoDB interface '{0}' must be a public, top-level, non-generic interface with a non-empty discriminator attribute name and at least one derived type.",
+        "Polymorphic DynamoDB interface '{0}' must be a public, top-level, non-generic interface with a non-empty discriminator attribute name and at least one derived type",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
     private static readonly DiagnosticDescriptor InvalidDerivedType = new(
         "FRZDDB013", "Invalid polymorphic DynamoDB derived type",
-        "Derived type '{0}' must be a public, top-level, sealed, non-abstract, non-generic DynamoDbDocument class implementing '{1}'.",
+        "Derived type '{0}' must be a public, top-level, sealed, non-abstract, non-generic DynamoDbDocument class implementing '{1}'",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
     private static readonly DiagnosticDescriptor DuplicateDiscriminator = new(
         "FRZDDB014", "Duplicate DynamoDB polymorphic discriminator",
-        "Polymorphic interface '{0}' declares duplicate or empty discriminator value '{1}'.",
+        "Polymorphic interface '{0}' declares duplicate or empty discriminator value '{1}'",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
     private static readonly DiagnosticDescriptor DiscriminatorCollision = new(
         "FRZDDB015", "DynamoDB discriminator attribute collision",
-        "Discriminator attribute '{0}' collides with a persisted property or provider-reserved attribute on derived document '{1}'.",
+        "Discriminator attribute '{0}' collides with a persisted property or provider-reserved attribute on derived document '{1}'",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
