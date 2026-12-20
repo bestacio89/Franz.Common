@@ -25,7 +25,7 @@ This file records the framework's published release history and current unreleas
 ### Framework and application integration
 
 - Preserve provider boundaries: DynamoDB remains independent of EF Core, MongoDB, Cosmos DB and Messaging; HTTP bootstrap delegates to its native registration path without applying relational context semantics.
-- Retain central package version ownership. The intended package version is 3.1.0; no package version metadata or NuGet publication is changed by the documentation checkpoint.
+- Retain central package version ownership. The central target sets package version 3.1.0 and file version 3.1.0.0; NuGet publication remains gated.
 - HTTP API version selection uses URL segments in the standard bootstrap. Consumers relying on the former header/media-type version reader must migrate to the URL-segment contract.
 - Mediator lifecycle, serialization and logging hardening from the 3.0.x development work is included in the 3.1.0 release line.
 
