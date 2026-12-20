@@ -65,9 +65,14 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         "Document '{0}' participates in a recursive nested document graph, which is not supported",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
-    private static readonly DiagnosticDescriptor UnsupportedSetMetadata = new(
-        "FRZDDB009", "Unsupported DynamoDB set metadata",
-        "Property '{0}' declares DynamoDbSet, but explicit DynamoDB set serialization is not part of the current generator checkpoint",
+    private static readonly DiagnosticDescriptor InvalidSetMetadata = new(
+        "FRZDDB009", "Invalid DynamoDB set metadata",
+        "Property '{0}' declares DynamoDbSet but must use HashSet<T>, ISet<T>, or IReadOnlySet<T> with supported non-nullable elements",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor UnsupportedSetElement = new(
+        "FRZDDB011", "Unsupported DynamoDB set element",
+        "Property '{0}' uses unsupported DynamoDB set element type '{1}'. Sets support strings, enums, numeric scalars, and byte arrays.",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -127,10 +132,20 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
                 continue;
             }
 
-            if (HasAttribute(property, SetAttribute))
+            var isSet = HasAttribute(property, SetAttribute);
+            ITypeSymbol? setElementType = null;
+            if (isSet && !TryGetSetShape(property.Type, out setElementType))
             {
-                context.ReportDiagnostic(Diagnostic.Create(UnsupportedSetMetadata,
+                context.ReportDiagnostic(Diagnostic.Create(InvalidSetMetadata,
                     property.Locations.FirstOrDefault(), property.Name));
+                hasErrors = true;
+                continue;
+            }
+
+            if (isSet && setElementType is not null && !IsSupportedSetElement(setElementType))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(UnsupportedSetElement,
+                    property.Locations.FirstOrDefault(), property.Name, setElementType.ToDisplayString()));
                 hasErrors = true;
                 continue;
             }
@@ -152,7 +167,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
                 continue;
             }
 
-            properties.Add(new PropertyModel(property, persistedName, HasAttribute(property, RequiredAttribute), converter));
+            properties.Add(new PropertyModel(property, persistedName, HasAttribute(property, RequiredAttribute), converter, isSet));
         }
 
         if (context.CancellationToken.IsCancellationRequested)
@@ -233,6 +248,51 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         builder.AppendLine("        foreach (var item in attribute.L) values.Add(deserialize(item));");
         builder.AppendLine("        return values;");
         builder.AppendLine("    }");
+        builder.AppendLine("    private static global::Amazon.DynamoDBv2.Model.AttributeValue WriteStringSet<T>(global::System.Collections.Generic.IEnumerable<T> values, global::System.Func<T, string> serialize)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        var items = new global::System.Collections.Generic.List<string>();");
+        builder.AppendLine("        var unique = new global::System.Collections.Generic.HashSet<string>(global::System.StringComparer.Ordinal);");
+        builder.AppendLine("        foreach (var value in values) { var item = serialize(value); if (!unique.Add(item)) throw new global::System.ArgumentException(\"DynamoDB sets cannot contain duplicate values.\", nameof(values)); items.Add(item); }");
+        builder.AppendLine("        if (items.Count == 0) throw new global::System.ArgumentException(\"DynamoDB sets cannot be empty.\", nameof(values));");
+        builder.AppendLine("        return new global::Amazon.DynamoDBv2.Model.AttributeValue { SS = items };");
+        builder.AppendLine("    }");
+        builder.AppendLine("    private static global::Amazon.DynamoDBv2.Model.AttributeValue WriteNumberSet<T>(global::System.Collections.Generic.IEnumerable<T> values, global::System.Func<T, string> serialize)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        var items = new global::System.Collections.Generic.List<string>();");
+        builder.AppendLine("        var unique = new global::System.Collections.Generic.HashSet<T>();");
+        builder.AppendLine("        foreach (var value in values) { if (!unique.Add(value)) throw new global::System.ArgumentException(\"DynamoDB sets cannot contain duplicate values.\", nameof(values)); items.Add(serialize(value)); }");
+        builder.AppendLine("        if (items.Count == 0) throw new global::System.ArgumentException(\"DynamoDB sets cannot be empty.\", nameof(values));");
+        builder.AppendLine("        return new global::Amazon.DynamoDBv2.Model.AttributeValue { NS = items };");
+        builder.AppendLine("    }");
+        builder.AppendLine("    private static global::Amazon.DynamoDBv2.Model.AttributeValue WriteBinarySet(global::System.Collections.Generic.IEnumerable<byte[]> values)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        var items = new global::System.Collections.Generic.List<global::System.IO.MemoryStream>();");
+        builder.AppendLine("        var unique = new global::System.Collections.Generic.HashSet<string>(global::System.StringComparer.Ordinal);");
+        builder.AppendLine("        foreach (var value in values) { if (value is null) throw new global::System.ArgumentException(\"DynamoDB sets cannot contain null values.\", nameof(values)); var key = global::System.Convert.ToBase64String(value); if (!unique.Add(key)) throw new global::System.ArgumentException(\"DynamoDB sets cannot contain duplicate values.\", nameof(values)); items.Add(new global::System.IO.MemoryStream((byte[])value.Clone(), false)); }");
+        builder.AppendLine("        if (items.Count == 0) throw new global::System.ArgumentException(\"DynamoDB sets cannot be empty.\", nameof(values));");
+        builder.AppendLine("        return new global::Amazon.DynamoDBv2.Model.AttributeValue { BS = items };");
+        builder.AppendLine("    }");
+        builder.AppendLine("    private static global::System.Collections.Generic.HashSet<T> ReadStringSet<T>(global::Amazon.DynamoDBv2.Model.AttributeValue attribute, global::System.Func<string, T> deserialize)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        if (attribute.SS is null || attribute.SS.Count == 0) throw new global::System.FormatException(\"Expected non-empty DynamoDB string set.\");");
+        builder.AppendLine("        var values = new global::System.Collections.Generic.HashSet<T>();");
+        builder.AppendLine("        foreach (var item in attribute.SS) if (!values.Add(deserialize(item))) throw new global::System.FormatException(\"DynamoDB set contains duplicate values.\");");
+        builder.AppendLine("        return values;");
+        builder.AppendLine("    }");
+        builder.AppendLine("    private static global::System.Collections.Generic.HashSet<T> ReadNumberSet<T>(global::Amazon.DynamoDBv2.Model.AttributeValue attribute, global::System.Func<string, T> deserialize)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        if (attribute.NS is null || attribute.NS.Count == 0) throw new global::System.FormatException(\"Expected non-empty DynamoDB number set.\");");
+        builder.AppendLine("        var values = new global::System.Collections.Generic.HashSet<T>();");
+        builder.AppendLine("        foreach (var item in attribute.NS) if (!values.Add(deserialize(item))) throw new global::System.FormatException(\"DynamoDB set contains duplicate values.\");");
+        builder.AppendLine("        return values;");
+        builder.AppendLine("    }");
+        builder.AppendLine("    private static global::System.Collections.Generic.HashSet<byte[]> ReadBinarySet(global::Amazon.DynamoDBv2.Model.AttributeValue attribute)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        if (attribute.BS is null || attribute.BS.Count == 0) throw new global::System.FormatException(\"Expected non-empty DynamoDB binary set.\");");
+        builder.AppendLine("        var values = new global::System.Collections.Generic.HashSet<byte[]>(global::System.Collections.Generic.StructuralComparisons.StructuralEqualityComparer is global::System.Collections.Generic.IEqualityComparer<byte[]> comparer ? comparer : global::System.Collections.Generic.EqualityComparer<byte[]>.Default);");
+        builder.AppendLine("        foreach (var item in attribute.BS) { var bytes = item.ToArray(); if (!values.Add(bytes)) throw new global::System.FormatException(\"DynamoDB set contains duplicate values.\"); }");
+        builder.AppendLine("        return values;");
+        builder.AppendLine("    }");
         builder.AppendLine("    private static global::System.Collections.Generic.Dictionary<string, T> ReadDictionary<T>(global::Amazon.DynamoDBv2.Model.AttributeValue attribute, global::System.Func<global::Amazon.DynamoDBv2.Model.AttributeValue, T> deserialize)");
         builder.AppendLine("    {");
         builder.AppendLine("        if (attribute.M is null) throw new global::System.FormatException(\"Expected DynamoDB map attribute.\");");
@@ -262,7 +322,14 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             var nullable = nullableValue || nullableReference;
             var serializedExpression = nullableValue ? member + ".Value" : member;
             builder.Append("        attributes[").Append(Literal(property.Name)).Append("] = ");
-            if (property.Converter is not null)
+            if (property.IsSet)
+            {
+                builder.Append(nullable
+                    ? member + " is null ? new global::Amazon.DynamoDBv2.Model.AttributeValue { NULL = true } : "
+                    : string.Empty);
+                builder.Append(ToSetAttribute(property, nullableValue ? member + ".Value" : member)).AppendLine(";");
+            }
+            else if (property.Converter is not null)
             {
                 if (nullable)
                 {
@@ -311,7 +378,11 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
                 builder.Append("            if (attribute_").Append(Safe(property.Symbol.Name)).Append(".NULL == true) throw new global::System.FormatException(")
                     .Append(Literal("Required DynamoDB attribute '" + property.Name + "' cannot be NULL.")).AppendLine(");");
             builder.Append("            ").Append(local).Append(" = ");
-            if (property.Converter is not null)
+            if (property.IsSet)
+            {
+                builder.Append(FromSetAttribute(property, "attribute_" + Safe(property.Symbol.Name))).AppendLine(";");
+            }
+            else if (property.Converter is not null)
             {
                 if (property.Symbol.NullableAnnotation == NullableAnnotation.Annotated
                     || property.Symbol.Type is INamedTypeSymbol converterNullable && converterNullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
@@ -426,8 +497,108 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             : result;
     }
 
+    private static string ToSetAttribute(PropertyModel property, string expression)
+    {
+        if (!TryGetSetShape(property.Symbol.Type, out var elementType))
+            return "throw new global::System.NotSupportedException()";
+
+        var actual = NullableUnderlying(elementType);
+        if (IsByteArray(actual))
+            return "WriteBinarySet(" + expression + ")";
+        var isEnum = actual.TypeKind == TypeKind.Enum;
+        var isString = actual.SpecialType == SpecialType.System_String;
+        if (isString || isEnum)
+        {
+            var conversion = isEnum
+                ? "item => item.ToString()"
+                : "item => item";
+            return "WriteStringSet(" + expression + ", " + conversion + ")";
+        }
+
+        return "WriteNumberSet(" + expression + ", item => item.ToString(global::System.Globalization.CultureInfo.InvariantCulture))";
+    }
+
+    private static string FromSetAttribute(PropertyModel property, string attribute)
+    {
+        if (!TryGetSetShape(property.Symbol.Type, out var elementType))
+            return "throw new global::System.NotSupportedException()";
+        var actual = NullableUnderlying(elementType);
+        var isBinary = IsByteArray(actual);
+        var isNumber = IsNumeric(actual);
+        var field = isBinary ? "BS" : isNumber ? "NS" : "SS";
+        string expression;
+        if (isBinary)
+        {
+            expression = "ReadBinarySet(" + attribute + ")";
+        }
+        else
+        {
+            var parser = actual.TypeKind == TypeKind.Enum
+                ? "item => global::System.Enum.Parse<" + actual.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(item, false)"
+                : "item => " + ParseSetNumber(actual, "item");
+            expression = (isNumber ? "ReadNumberSet" : "ReadStringSet") + "<"
+                + elementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">("
+                + attribute + ", " + parser + ")";
+        }
+
+        var nullable = property.Symbol.Type.IsReferenceType
+            && property.Symbol.Type.NullableAnnotation == NullableAnnotation.Annotated;
+        var guard = attribute + "." + field + " is not null";
+        var read = "(" + guard + " ? " + expression + " : throw new global::System.FormatException(\"DynamoDB attribute has an unexpected or missing set type.\"))";
+        return nullable
+            ? "(" + attribute + ".NULL == true ? default(" + property.Symbol.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ") : " + read + ")"
+            : read;
+    }
+
+    private static string ParseSetNumber(ITypeSymbol type, string expression)
+        => type.SpecialType switch
+        {
+            SpecialType.System_Byte => "byte.Parse(" + expression + ", global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_SByte => "sbyte.Parse(" + expression + ", global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Int16 => "short.Parse(" + expression + ", global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_UInt16 => "ushort.Parse(" + expression + ", global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Int32 => "int.Parse(" + expression + ", global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_UInt32 => "uint.Parse(" + expression + ", global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Int64 => "long.Parse(" + expression + ", global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_UInt64 => "ulong.Parse(" + expression + ", global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Decimal => "decimal.Parse(" + expression + ", global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Single => "global::System.Single.Parse(" + expression + ", global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture)",
+            SpecialType.System_Double => "global::System.Double.Parse(" + expression + ", global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture)",
+            _ => "throw new global::System.NotSupportedException()"
+        };
+
+    private static bool TryGetSetShape(ITypeSymbol type, out ITypeSymbol elementType)
+    {
+        if (type is INamedTypeSymbol named && named.TypeArguments.Length == 1
+            && named.OriginalDefinition.ToDisplayString() is
+                "System.Collections.Generic.HashSet<T>"
+                or "System.Collections.Generic.ISet<T>"
+                or "System.Collections.Generic.IReadOnlySet<T>")
+        {
+            elementType = named.TypeArguments[0];
+            return true;
+        }
+
+        elementType = type;
+        return false;
+    }
+
+    private static bool IsSupportedSetElement(ITypeSymbol type)
+    {
+        if (type.NullableAnnotation == NullableAnnotation.Annotated
+            || type is INamedTypeSymbol nullable && nullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+            return false;
+        var actual = NullableUnderlying(type);
+        return actual.SpecialType == SpecialType.System_String
+            || actual.TypeKind == TypeKind.Enum
+            || IsNumeric(actual)
+            || IsByteArray(actual);
+    }
+
     private static string ToAttributeForProperty(PropertyModel property, string expression)
     {
+        if (property.IsSet)
+            return ToSetAttribute(property, expression);
         if (!TryGetCollectionShape(property.Symbol.Type, out var kind, out var elementType))
             return ToAttribute(property.Symbol.Type, expression);
 
@@ -463,6 +634,8 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
     private static string FromAttributeForProperty(PropertyModel property, string attribute)
     {
+        if (property.IsSet)
+            return FromSetAttribute(property, attribute);
         if (!TryGetCollectionShape(property.Symbol.Type, out var kind, out var elementType))
             return FromAttribute(property.Symbol.Type, attribute, property.Required);
 
@@ -656,16 +829,18 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
     private sealed class PropertyModel
     {
-        public PropertyModel(IPropertySymbol symbol, string name, bool required, INamedTypeSymbol? converter)
+        public PropertyModel(IPropertySymbol symbol, string name, bool required, INamedTypeSymbol? converter, bool isSet)
         {
             Symbol = symbol;
             Name = name;
             Required = required;
             Converter = converter;
+            IsSet = isSet;
         }
         public IPropertySymbol Symbol { get; }
         public string Name { get; }
         public bool Required { get; }
         public INamedTypeSymbol? Converter { get; }
+        public bool IsSet { get; }
     }
 }
