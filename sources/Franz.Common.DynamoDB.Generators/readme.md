@@ -19,7 +19,7 @@ Annotate public document classes with `[DynamoDbDocument]` to generate strongly 
 
 The current checkpoint supports scalar string, boolean, numeric, Guid, DateTime, DateTimeOffset, enum and byte-array attributes; nullable members; explicit property names; ignored and required members; constructor-bound immutable documents; and statically constructed value converters. Generated code performs invariant numeric conversion, validates finite floating-point values, and defensively copies binary buffers.
 
-Nested documents, collections, dictionaries, DynamoDB sets and explicit polymorphism are reserved for the subsequent DDB-06C checkpoint. Unsupported member shapes produce compiler diagnostics; there is no runtime reflection fallback.
+DDB-06C adds one-dimensional arrays and supported list interfaces as DynamoDB L attributes, string-keyed dictionaries and explicitly annotated nested documents as M attributes, and opt-in native sets as SS/NS/BS. Set metadata is limited to HashSet<T>, ISet<T> and IReadOnlySet<T> with non-nullable string, enum, numeric or byte[] elements. Empty sets, null members, duplicate logical values and non-finite floating-point numbers are rejected; binary set equality uses byte content. Closed interface polymorphism uses [DynamoDbPolymorphicDocument] and explicit [DynamoDbDerivedType] registrations with stable discriminator values. Registered derived documents must be public, sealed, top-level DynamoDbDocument classes. Unknown runtime types and persisted discriminators fail closed. Nested serializer instances are reused through generated static readonly fields. Unsupported member shapes produce compiler diagnostics; there is no runtime reflection fallback.
 
 ## License
 

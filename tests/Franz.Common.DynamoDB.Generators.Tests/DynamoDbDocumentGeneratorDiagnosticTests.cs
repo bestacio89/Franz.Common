@@ -22,7 +22,7 @@ public sealed class DynamoDbDocumentGeneratorDiagnosticTests
             public sealed class UnsupportedDocument
             {
                 public UnsupportedDocument() { }
-                public List<string> Values { get; set; } = new();
+                public Queue<string> Values { get; set; } = new();
             }
             """;
 
@@ -70,6 +70,157 @@ public sealed class DynamoDbDocumentGeneratorDiagnosticTests
         var diagnostics = RunGenerator(source);
 
         diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB005");
+    }
+
+    [Fact]
+    public void ReportsRecursiveNestedDocumentGraphs()
+    {
+        const string source = """
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbDocument]
+            public sealed class RecursiveDocument
+            {
+                public RecursiveDocument() { }
+                public RecursiveDocument? Parent { get; set; }
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB010");
+    }
+
+    [Fact]
+    public void ReportsInvalidSetCollectionShape()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbDocument]
+            public sealed class InvalidSetDocument
+            {
+                public InvalidSetDocument() { }
+                [DynamoDbSet] public List<string> Values { get; set; } = new();
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB009");
+    }
+
+    [Fact]
+    public void ReportsUnsupportedSetElementType()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbDocument]
+            public sealed class InvalidSetElementDocument
+            {
+                public InvalidSetElementDocument() { }
+                [DynamoDbSet] public HashSet<bool> Values { get; set; } = new();
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB011");
+    }
+
+    [Fact]
+    public void ReportsDuplicatePolymorphicDiscriminatorValues()
+    {
+        const string source = """
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbPolymorphicDocument("kind")]
+            [DynamoDbDerivedType(typeof(Card), "payment")]
+            [DynamoDbDerivedType(typeof(Transfer), "payment")]
+            public interface IPayment { }
+            [DynamoDbDocument] public sealed class Card : IPayment { public Card() { } }
+            [DynamoDbDocument] public sealed class Transfer : IPayment { public Transfer() { } }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB014");
+    }
+
+    [Fact]
+    public void ReportsDerivedTypesThatDoNotImplementThePolymorphicInterface()
+    {
+        const string source = """
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbPolymorphicDocument("kind")]
+            [DynamoDbDerivedType(typeof(Unrelated), "unrelated")]
+            public interface IPayment { }
+            [DynamoDbDocument] public sealed class Unrelated { public Unrelated() { } }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB013");
+    }
+
+    [Fact]
+    public void ReportsPolymorphicDiscriminatorPropertyCollisions()
+    {
+        const string source = """
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbPolymorphicDocument("Kind")]
+            [DynamoDbDerivedType(typeof(Card), "card")]
+            public interface IPayment { }
+            [DynamoDbDocument]
+            public sealed class Card : IPayment
+            {
+                public Card() { }
+                public string Kind { get; set; } = string.Empty;
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB015");
+    }
+
+    [Fact]
+    public void ReportsAbstractDocumentTargets()
+    {
+        const string source = """
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbDocument]
+            public abstract class AbstractDocument
+            {
+                protected AbstractDocument() { }
+                public string Name { get; set; } = string.Empty;
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB001");
+    }
+
+    [Fact]
+    public void ReportsPublicInstanceFieldsInsteadOfSilentlyIgnoringThem()
+    {
+        const string source = """
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbDocument]
+            public sealed class PublicFieldDocument
+            {
+                public PublicFieldDocument() { }
+                public string Name = string.Empty;
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB017");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("__franz_version")]
+    public void ReportsInvalidPersistedAttributeNames(string persistedName)
+    {
+        var source = $$"""
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbDocument]
+            public sealed class InvalidAttributeNameDocument
+            {
+                public InvalidAttributeNameDocument() { }
+                [DynamoDbPropertyName("{{persistedName}}")]
+                public string Name { get; set; } = string.Empty;
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB016");
     }
 
     private static Diagnostic[] RunGenerator(string source)
