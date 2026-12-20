@@ -122,6 +122,41 @@ public sealed class DynamoDbDocumentGeneratorDiagnosticTests
         diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB011");
     }
 
+    [Fact]
+    public void ReportsDuplicatePolymorphicDiscriminatorValues()
+    {
+        const string source = """
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbPolymorphicDocument("kind")]
+            [DynamoDbDerivedType(typeof(Card), "payment")]
+            [DynamoDbDerivedType(typeof(Transfer), "payment")]
+            public interface IPayment { }
+            [DynamoDbDocument] public sealed class Card : IPayment { public Card() { } }
+            [DynamoDbDocument] public sealed class Transfer : IPayment { public Transfer() { } }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB014");
+    }
+
+    [Fact]
+    public void ReportsPolymorphicDiscriminatorPropertyCollisions()
+    {
+        const string source = """
+            using Franz.Common.DynamoDB.Documents;
+            [DynamoDbPolymorphicDocument("kind")]
+            [DynamoDbDerivedType(typeof(Card), "card")]
+            public interface IPayment { }
+            [DynamoDbDocument]
+            public sealed class Card : IPayment
+            {
+                public Card() { }
+                public string Kind { get; set; } = string.Empty;
+            }
+            """;
+        var diagnostics = RunGenerator(source);
+        diagnostics.Should().Contain(diagnostic => diagnostic.Id == "FRZDDB015");
+    }
+
     private static Diagnostic[] RunGenerator(string source)
     {
         var platformAssemblies = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;

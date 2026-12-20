@@ -16,3 +16,7 @@ FRZDDB008 | DynamoDB.Serialization | Error | Inaccessible or non-assignable pers
 FRZDDB009 | DynamoDB.Serialization | Error | Unsupported use of explicit set metadata in the collection and dictionary checkpoint.
 FRZDDB010 | DynamoDB.Serialization | Error | Recursive nested DynamoDB document graph.
 FRZDDB011 | DynamoDB.Serialization | Error | Unsupported DynamoDB set element type.
+FRZDDB012 | DynamoDB.Serialization | Error | Invalid polymorphic DynamoDB interface contract.
+FRZDDB013 | DynamoDB.Serialization | Error | Invalid polymorphic derived document type.
+FRZDDB014 | DynamoDB.Serialization | Error | Duplicate or empty polymorphic discriminator value.
+FRZDDB015 | DynamoDB.Serialization | Error | Discriminator attribute collides with a persisted or provider-reserved attribute.

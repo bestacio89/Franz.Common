@@ -19,6 +19,8 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
     private const string RequiredAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbRequiredAttribute";
     private const string ConverterAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbConverterAttribute";
     private const string SetAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbSetAttribute";
+    private const string PolymorphicDocumentAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbPolymorphicDocumentAttribute";
+    private const string DerivedTypeAttribute = "Franz.Common.DynamoDB.Documents.DynamoDbDerivedTypeAttribute";
 
     private static readonly DiagnosticDescriptor InvalidTarget = new(
         "FRZDDB001", "Invalid DynamoDB document target",
@@ -75,6 +77,26 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         "Property '{0}' uses unsupported DynamoDB set element type '{1}'. Sets support strings, enums, numeric scalars, and byte arrays.",
         "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
 
+    private static readonly DiagnosticDescriptor InvalidPolymorphicInterface = new(
+        "FRZDDB012", "Invalid polymorphic DynamoDB interface",
+        "Polymorphic DynamoDB interface '{0}' must be a public, top-level, non-generic interface with a non-empty discriminator attribute name and at least one derived type.",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor InvalidDerivedType = new(
+        "FRZDDB013", "Invalid polymorphic DynamoDB derived type",
+        "Derived type '{0}' must be a public, top-level, non-abstract, non-generic DynamoDbDocument class implementing '{1}'.",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor DuplicateDiscriminator = new(
+        "FRZDDB014", "Duplicate DynamoDB polymorphic discriminator",
+        "Polymorphic interface '{0}' declares duplicate or empty discriminator value '{1}'.",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor DiscriminatorCollision = new(
+        "FRZDDB015", "DynamoDB discriminator attribute collision",
+        "Discriminator attribute '{0}' collides with a persisted property or provider-reserved attribute on derived document '{1}'.",
+        "DynamoDB.Serialization", DiagnosticSeverity.Error, true);
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var documents = context.SyntaxProvider.ForAttributeWithMetadataName(
@@ -84,6 +106,14 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(documents, static (productionContext, symbol) =>
             Generate(productionContext, symbol));
+
+        var polymorphicDocuments = context.SyntaxProvider.ForAttributeWithMetadataName(
+            PolymorphicDocumentAttribute,
+            static (node, _) => node is InterfaceDeclarationSyntax,
+            static (syntaxContext, _) => (INamedTypeSymbol)syntaxContext.TargetSymbol);
+
+        context.RegisterSourceOutput(polymorphicDocuments, static (productionContext, symbol) =>
+            GeneratePolymorphic(productionContext, symbol));
     }
 
     private static void Generate(SourceProductionContext context, INamedTypeSymbol symbol)
@@ -232,7 +262,139 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             return;
 
         var source = Emit(symbol, properties, selectedConstructor, constructorProperties);
-        context.AddSource(symbol.Name + ".DynamoDbSerializer.g.cs", SourceText.From(source, Encoding.UTF8));
+        context.AddSource(Safe(symbol.ToDisplayString()) + ".DynamoDbSerializer.g.cs", SourceText.From(source, Encoding.UTF8));
+    }
+
+    private static void GeneratePolymorphic(SourceProductionContext context, INamedTypeSymbol symbol)
+    {
+        var discriminatorAttribute = symbol.GetAttributes()
+            .FirstOrDefault(attribute => attribute.AttributeClass?.ToDisplayString() == PolymorphicDocumentAttribute);
+        var discriminatorName = discriminatorAttribute?.ConstructorArguments.FirstOrDefault().Value as string;
+        var derivedAttributes = symbol.GetAttributes()
+            .Where(attribute => attribute.AttributeClass?.ToDisplayString() == DerivedTypeAttribute)
+            .ToArray();
+
+        if (symbol.TypeKind != TypeKind.Interface || symbol.DeclaredAccessibility != Accessibility.Public
+            || symbol.ContainingType is not null || symbol.IsGenericType
+            || string.IsNullOrWhiteSpace(discriminatorName) || derivedAttributes.Length == 0)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(InvalidPolymorphicInterface,
+                symbol.Locations.FirstOrDefault(), symbol.ToDisplayString()));
+            return;
+        }
+
+        var derivedTypes = new List<(INamedTypeSymbol Type, string Discriminator)>();
+        var discriminators = new HashSet<string>(StringComparer.Ordinal);
+        var invalid = false;
+        foreach (var attribute in derivedAttributes)
+        {
+            var derivedType = attribute.ConstructorArguments.Length > 0
+                ? attribute.ConstructorArguments[0].Value as INamedTypeSymbol
+                : null;
+            var discriminator = attribute.ConstructorArguments.Length > 1
+                ? attribute.ConstructorArguments[1].Value as string
+                : null;
+
+            if (derivedType is null || derivedType.TypeKind != TypeKind.Class
+                || derivedType.IsAbstract || derivedType.IsGenericType
+                || derivedType.ContainingType is not null
+                || derivedType.DeclaredAccessibility != Accessibility.Public
+                || !HasAttribute(derivedType, DocumentAttribute)
+                || !derivedType.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract, symbol)))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InvalidDerivedType,
+                    symbol.Locations.FirstOrDefault(), derivedType?.ToDisplayString() ?? "<unknown>", symbol.ToDisplayString()));
+                invalid = true;
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(discriminator) || !discriminators.Add(discriminator))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(DuplicateDiscriminator,
+                    symbol.Locations.FirstOrDefault(), symbol.ToDisplayString(), discriminator ?? "<null>"));
+                invalid = true;
+                continue;
+            }
+
+            var collides = string.Equals(discriminatorName, "__franz_version", StringComparison.Ordinal)
+                || derivedType.GetMembers().OfType<IPropertySymbol>()
+                    .Where(property => !HasAttribute(property, IgnoreAttribute))
+                    .Any(property => string.Equals(
+                        GetStringArgument(property, PropertyNameAttribute) ?? property.Name,
+                        discriminatorName, StringComparison.Ordinal));
+            if (collides)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(DiscriminatorCollision,
+                    symbol.Locations.FirstOrDefault(), discriminatorName, derivedType.ToDisplayString()));
+                invalid = true;
+                continue;
+            }
+
+            derivedTypes.Add((derivedType, discriminator));
+        }
+
+        if (invalid || derivedTypes.Count == 0)
+            return;
+
+        var typeName = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var ns = symbol.ContainingNamespace.IsGlobalNamespace ? null : symbol.ContainingNamespace.ToDisplayString();
+        var serializerName = symbol.Name + "DynamoDbDocumentSerializer";
+        var builder = new StringBuilder();
+        builder.AppendLine("// <auto-generated/>");
+        builder.AppendLine("#nullable enable");
+        if (ns is not null) builder.Append("namespace ").Append(ns).AppendLine(";");
+        builder.Append("public sealed class ").Append(serializerName)
+            .Append(" : global::Franz.Common.DynamoDB.Documents.IDynamoDbDocumentSerializer<")
+            .Append(typeName).AppendLine(">");
+        builder.AppendLine("{");
+        builder.Append("    public global::System.Collections.Generic.Dictionary<string, global::Amazon.DynamoDBv2.Model.AttributeValue> Serialize(")
+            .Append(typeName).AppendLine(" value)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(value);");
+        builder.AppendLine("        var attributes = value switch");
+        builder.AppendLine("        {");
+        foreach (var derived in derivedTypes)
+        {
+            var derivedName = derived.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            builder.Append("            ").Append(derivedName).Append(" typed => new ")
+                .Append(SerializerTypeName(derived.Type)).Append("().Serialize(typed),").AppendLine();
+        }
+        builder.AppendLine("            _ => throw new global::System.NotSupportedException(\"Runtime type is not registered in the closed DynamoDB polymorphic contract.\")");
+        builder.AppendLine("        };");
+        builder.Append("        attributes.Add(").Append(Literal(discriminatorName))
+            .Append(", new global::Amazon.DynamoDBv2.Model.AttributeValue { S = value switch").AppendLine();
+        builder.AppendLine("        {");
+        foreach (var derived in derivedTypes)
+        {
+            builder.Append("            ").Append(derived.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                .Append(" => ").Append(Literal(derived.Discriminator)).AppendLine(",");
+        }
+        builder.AppendLine("            _ => throw new global::System.NotSupportedException(\"Runtime type is not registered in the closed DynamoDB polymorphic contract.\")");
+        builder.AppendLine("        } });");
+        builder.AppendLine("        return attributes;");
+        builder.AppendLine("    }");
+        builder.Append("    public ").Append(typeName)
+            .AppendLine(" Deserialize(global::System.Collections.Generic.IReadOnlyDictionary<string, global::Amazon.DynamoDBv2.Model.AttributeValue> attributes)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(attributes);");
+        builder.Append("        if (!attributes.TryGetValue(").Append(Literal(discriminatorName))
+            .AppendLine(", out var discriminator) || discriminator.S is null) throw new global::System.FormatException(\"DynamoDB polymorphic discriminator is missing or is not a string.\");");
+        builder.AppendLine("        var payload = new global::System.Collections.Generic.Dictionary<string, global::Amazon.DynamoDBv2.Model.AttributeValue>(global::System.StringComparer.Ordinal);");
+        builder.AppendLine("        foreach (var entry in attributes) payload.Add(entry.Key, entry.Value);");
+        builder.Append("        payload.Remove(").Append(Literal(discriminatorName)).AppendLine(");");
+        builder.AppendLine("        return discriminator.S switch");
+        builder.AppendLine("        {");
+        foreach (var derived in derivedTypes)
+        {
+            builder.Append("            ").Append(Literal(derived.Discriminator)).Append(" => new ")
+                .Append(SerializerTypeName(derived.Type)).Append("().Deserialize(payload),").AppendLine();
+        }
+        builder.AppendLine("            _ => throw new global::System.FormatException(\"DynamoDB polymorphic discriminator is unknown.\")");
+        builder.AppendLine("        };");
+        builder.AppendLine("    }");
+        builder.AppendLine("}");
+        context.AddSource(Safe(symbol.ToDisplayString()) + ".DynamoDbPolymorphicSerializer.g.cs",
+            SourceText.From(builder.ToString(), Encoding.UTF8));
     }
 
     private static string Emit(INamedTypeSymbol symbol, IReadOnlyList<PropertyModel> properties,
@@ -462,6 +624,8 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         if (name == "System.DateTime") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = (" + expression + ".Kind == global::System.DateTimeKind.Utc ? " + expression + " : throw new global::System.ArgumentException(\"DynamoDB DateTime values must have DateTimeKind.Utc.\")).ToString(\"O\", global::System.Globalization.CultureInfo.InvariantCulture) }";
         if (name == "System.DateTimeOffset") return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToUniversalTime().ToString(\"O\", global::System.Globalization.CultureInfo.InvariantCulture) }";
         if (actual.TypeKind == TypeKind.Enum) return "new global::Amazon.DynamoDBv2.Model.AttributeValue { S = " + expression + ".ToString() }";
+        if (actual is INamedTypeSymbol polymorphicType && HasAttribute(polymorphicType, PolymorphicDocumentAttribute))
+            return "new global::Amazon.DynamoDBv2.Model.AttributeValue { M = new " + SerializerTypeName(polymorphicType) + "().Serialize(" + expression + ") }";
         if (actual is INamedTypeSymbol documentType && HasAttribute(documentType, DocumentAttribute))
             return "new global::Amazon.DynamoDBv2.Model.AttributeValue { M = new " + SerializerTypeName(documentType) + "().Serialize(" + expression + ") }";
         return "throw new global::System.NotSupportedException()";
@@ -477,6 +641,7 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             : IsNumeric(actual) ? "N"
             : IsByteArray(actual) ? "B"
             : actual is INamedTypeSymbol documentType && HasAttribute(documentType, DocumentAttribute) ? "M"
+            : actual is INamedTypeSymbol polymorphicType && HasAttribute(polymorphicType, PolymorphicDocumentAttribute) ? "M"
             : "S";
         var conversion = actual.SpecialType switch
         {
@@ -500,6 +665,8 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         if (actual.ToDisplayString() == "System.DateTimeOffset") conversion = "global::System.DateTimeOffset.Parse(" + attribute + ".S!, global::System.Globalization.CultureInfo.InvariantCulture, global::System.Globalization.DateTimeStyles.RoundtripKind)";
         if (actual.TypeKind == TypeKind.Enum) conversion = "global::System.Enum.Parse<" + actual.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(" + attribute + ".S!, false)";
         if (IsByteArray(actual)) conversion = attribute + ".B is null ? throw new global::System.FormatException(\"Expected DynamoDB Binary attribute.\") : " + attribute + ".B.ToArray()";
+        if (actual is INamedTypeSymbol polymorphicType && HasAttribute(polymorphicType, PolymorphicDocumentAttribute))
+            conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB polymorphic document map attribute.\") : new " + SerializerTypeName(polymorphicType) + "().Deserialize(" + attribute + ".M)";
         if (actual is INamedTypeSymbol nestedDocumentType && HasAttribute(nestedDocumentType, DocumentAttribute))
             conversion = attribute + ".M is null ? throw new global::System.FormatException(\"Expected DynamoDB nested document map attribute.\") : new " + SerializerTypeName(nestedDocumentType) + "().Deserialize(" + attribute + ".M)";
         if (conversion is null) return "throw new global::System.NotSupportedException()";
@@ -745,7 +912,8 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
     {
         var actual = NullableUnderlying(type);
         return IsSupportedScalar(actual)
-            || actual is INamedTypeSymbol documentType && HasAttribute(documentType, DocumentAttribute);
+            || actual is INamedTypeSymbol documentType && HasAttribute(documentType, DocumentAttribute)
+            || actual is INamedTypeSymbol polymorphicType && HasAttribute(polymorphicType, PolymorphicDocumentAttribute);
     }
 
     private static bool IsSupported(ITypeSymbol type)
@@ -790,6 +958,12 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
             yield break;
         }
         if (actual is not INamedTypeSymbol named) yield break;
+        if (HasAttribute(named, PolymorphicDocumentAttribute))
+        {
+            foreach (var derivedType in GetDerivedTypes(named))
+                yield return derivedType;
+            yield break;
+        }
         if (HasAttribute(named, DocumentAttribute))
         {
             yield return named;
@@ -797,6 +971,16 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         }
         foreach (var argument in named.TypeArguments)
             foreach (var nested in GetNestedDocumentTypes(argument)) yield return nested;
+    }
+
+    private static IEnumerable<INamedTypeSymbol> GetDerivedTypes(INamedTypeSymbol polymorphicInterface)
+    {
+        foreach (var attribute in polymorphicInterface.GetAttributes()
+            .Where(attribute => attribute.AttributeClass?.ToDisplayString() == DerivedTypeAttribute))
+        {
+            if (attribute.ConstructorArguments.FirstOrDefault().Value is INamedTypeSymbol derivedType)
+                yield return derivedType;
+        }
     }
 
     private static bool IsByteArray(ITypeSymbol type)

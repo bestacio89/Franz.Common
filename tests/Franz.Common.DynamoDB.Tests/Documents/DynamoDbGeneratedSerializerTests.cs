@@ -97,6 +97,35 @@ public sealed class GeneratedNativeSetsDocument
 
 }
 
+[DynamoDbPolymorphicDocument("kind")]
+[DynamoDbDerivedType(typeof(GeneratedCardPayment), "card")]
+[DynamoDbDerivedType(typeof(GeneratedBankTransfer), "bank-transfer")]
+public interface IGeneratedPaymentMethod
+{
+}
+
+[DynamoDbDocument]
+public sealed class GeneratedCardPayment : IGeneratedPaymentMethod
+{
+    public GeneratedCardPayment(string lastFourDigits) => LastFourDigits = lastFourDigits;
+    public string LastFourDigits { get; }
+}
+
+[DynamoDbDocument]
+public sealed class GeneratedBankTransfer : IGeneratedPaymentMethod
+{
+    public GeneratedBankTransfer(string iban) => Iban = iban;
+    public string Iban { get; }
+}
+
+[DynamoDbDocument]
+public sealed class GeneratedPaymentDocument
+{
+    public GeneratedPaymentDocument(string paymentId) => PaymentId = paymentId;
+    public string PaymentId { get; }
+    public IGeneratedPaymentMethod Method { get; init; } = new GeneratedCardPayment("0000");
+}
+
 public sealed class DynamoDbGeneratedSerializerTests
 {
     [Fact]
@@ -286,6 +315,39 @@ public sealed class DynamoDbGeneratedSerializerTests
         Action serialize = () => serializer.Serialize(source);
 
         serialize.Should().Throw<ArgumentException>().WithMessage("*sets cannot contain null values*");
+    }
+
+    [Fact]
+    public void GeneratedPolymorphicSerializer_RoundTripsEveryRegisteredDerivedType()
+    {
+        IDynamoDbDocumentSerializer<IGeneratedPaymentMethod> serializer =
+            new IGeneratedPaymentMethodDynamoDbDocumentSerializer();
+        var cardAttributes = serializer.Serialize(new GeneratedCardPayment("1234"));
+        var bankAttributes = serializer.Serialize(new GeneratedBankTransfer("FR761234"));
+
+        cardAttributes["kind"].S.Should().Be("card");
+        bankAttributes["kind"].S.Should().Be("bank-transfer");
+        serializer.Deserialize(cardAttributes).Should().BeOfType<GeneratedCardPayment>()
+            .Which.LastFourDigits.Should().Be("1234");
+        serializer.Deserialize(bankAttributes).Should().BeOfType<GeneratedBankTransfer>()
+            .Which.Iban.Should().Be("FR761234");
+    }
+
+    [Fact]
+    public void GeneratedSerializer_RoundTripsPolymorphicNestedDocumentProperties()
+    {
+        IDynamoDbDocumentSerializer<GeneratedPaymentDocument> serializer =
+            new GeneratedPaymentDocumentDynamoDbDocumentSerializer();
+        var source = new GeneratedPaymentDocument("PAY-01")
+        {
+            Method = new GeneratedBankTransfer("FR761234")
+        };
+        var attributes = serializer.Serialize(source);
+        var restored = serializer.Deserialize(attributes);
+
+        attributes["Method"].M["kind"].S.Should().Be("bank-transfer");
+        restored.Method.Should().BeOfType<GeneratedBankTransfer>()
+            .Which.Iban.Should().Be("FR761234");
     }
 
     [Fact]
