@@ -243,6 +243,101 @@ jobs:
           dotnet restore "$consumer/Consumer.csproj" --source "$feed" --source https://api.nuget.org/v3/index.json
           dotnet run --project "$consumer/Consumer.csproj" --configuration Release --no-restore
 
+      - name: Validate DynamoDB generator NuGet package consumer
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          package_version="$(python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse("common.targets").getroot()
+          version = root.find(".//Version")
+          if version is None or not version.text:
+              raise SystemExit("common.targets does not define a package version.")
+          print(version.text.strip())
+          PY
+          )"
+
+          generator_package="$(find sources/Franz.Common.DynamoDB.Generators/bin/Release -maxdepth 1 -name "Franz.Common.DynamoDB.Generators.${package_version}.nupkg" -print -quit)"
+          test -n "$generator_package"
+          package_files="$(unzip -Z1 "$generator_package")"
+          grep -Fx 'analyzers/dotnet/cs/Franz.Common.DynamoDB.Generators.dll' <<< "$package_files"
+
+          temp_dir="$(mktemp -d)"
+          feed="$temp_dir/feed"
+          consumer="$temp_dir/consumer"
+          mkdir -p "$feed" "$consumer"
+          while IFS= read -r -d '' package_file; do
+            cp -n "$package_file" "$feed/"
+          done < <(find sources -path '*/bin/Release/*.nupkg' -print0)
+
+          cat > "$consumer/Consumer.csproj" <<EOF
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net10.0</TargetFramework>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <Nullable>enable</Nullable>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="Franz.Common.DynamoDB" Version="$package_version" />
+              <PackageReference Include="Franz.Common.DynamoDB.Generators" Version="$package_version" />
+            </ItemGroup>
+          </Project>
+          EOF
+
+          cat > "$consumer/Program.cs" <<'EOF'
+          using Franz.Common.DynamoDB.Documents;
+
+          var serializer = new ConsumerOrderDynamoDbDocumentSerializer();
+          var source = new ConsumerOrder("ORDER-PACKAGE")
+          {
+              Address = new ConsumerAddress("Toulouse"),
+              Payment = new ConsumerCardPayment("1234"),
+              Tags = ["medical", "priority"]
+          };
+
+          var attributes = serializer.Serialize(source);
+          var restored = serializer.Deserialize(attributes);
+          return restored.OrderId == source.OrderId
+              && restored.Address.City == "Toulouse"
+              && restored.Payment is ConsumerCardPayment { LastFourDigits: "1234" }
+              && restored.Tags.SetEquals(source.Tags)
+              ? 0
+              : 1;
+
+          [DynamoDbPolymorphicDocument("kind")]
+          [DynamoDbDerivedType(typeof(ConsumerCardPayment), "card")]
+          public interface IConsumerPayment
+          {
+          }
+
+          [DynamoDbDocument]
+          public sealed class ConsumerCardPayment(string lastFourDigits) : IConsumerPayment
+          {
+              public string LastFourDigits { get; } = lastFourDigits;
+          }
+
+          [DynamoDbDocument]
+          public sealed class ConsumerAddress(string city)
+          {
+              public string City { get; } = city;
+          }
+
+          [DynamoDbDocument]
+          public sealed class ConsumerOrder(string orderId)
+          {
+              public string OrderId { get; } = orderId;
+              public ConsumerAddress Address { get; init; } = new("unknown");
+              public IConsumerPayment Payment { get; init; } = new ConsumerCardPayment("0000");
+              [DynamoDbSet]
+              public HashSet<string> Tags { get; init; } = [];
+          }
+          EOF
+
+          dotnet restore "$consumer/Consumer.csproj" --source "$feed" --source https://api.nuget.org/v3/index.json
+          dotnet run --project "$consumer/Consumer.csproj" --configuration Release --no-restore
+
       - name: Validate gRPC package consumer
         run: bash scripts/validate-grpc-package-consumer.sh
 
