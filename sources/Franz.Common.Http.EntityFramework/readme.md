@@ -67,3 +67,18 @@ Keep connection strings in environment-specific configuration or a secret provid
 ## License
 
 MIT. See [LICENSE](../../LICENSE).
+
+
+## DynamoDB registration
+
+Use `AddDynamoDbDatabase(IConfiguration)` when `Database:Provider` is explicitly set to `dynamodb`.
+
+```csharp
+using Franz.Common.Http.EntityFramework.Extensions;
+
+builder.Services.AddDynamoDbDatabase(builder.Configuration);
+```
+
+This delegates to `AddFranzDynamoDb` and registers the native AWS DynamoDB client and tenant-aware provider services. AWS credentials, Region, and endpoint configuration continue to use the AWS SDK configuration and credential chain.
+
+DynamoDB is not an EF Core context provider. This registration does not add EF repositories, relational HTTP transaction filters, or EF behaviors. Register application-owned document serializers, table definitions, and repositories separately. Do not pass DynamoDB through `RegisterDatabaseForContext<TContext>`; that API rejects it with guidance to use this non-context registration path.
