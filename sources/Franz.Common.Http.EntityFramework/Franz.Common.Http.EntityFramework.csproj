@@ -1,28 +1,28 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
+  </PropertyGroup>
 
-	<PropertyGroup>
-	  <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-	</PropertyGroup>
+  <Import Project="..\..\common.targets" />
 
-	<Import Project="..\..\common.targets" />
- 
-  <ItemGroup>    <PackageReference Include="System.Security.Cryptography.Pkcs" />
-  </ItemGroup>
-	
   <ItemGroup>
-	  <FrameworkReference Include="Microsoft.AspNetCore.App" />
-	  <PackageReference Include="Microsoft.EntityFrameworkCore" />
-	  <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
-	</ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
+  </ItemGroup>
 
-	<ItemGroup>
-	  <ProjectReference Include="..\Franz.Common.AzureCosmosDB\Franz.Common.AzureCosmosDB.csproj" />
-	  <ProjectReference Include="..\Franz.Common.DependencyInjection\Franz.Common.DependencyInjection.csproj" />
-	  <ProjectReference Include="..\Franz.Common.EntityFramework.MariaDB\Franz.Common.EntityFramework.MariaDB.csproj" />
-	  <ProjectReference Include="..\Franz.Common.EntityFramework.Oracle\Franz.Common.EntityFramework.Oracle.csproj" />
-	  <ProjectReference Include="..\Franz.Common.EntityFramework.PostGres\Franz.Common.EntityFramework.PostGres.csproj" />
-	  <ProjectReference Include="..\Franz.Common.EntityFramework.SQLServer\Franz.Common.EntityFramework.SQLServer.csproj" />
-	  <ProjectReference Include="..\Franz.Common.MongoDB\Franz.Common.MongoDB.csproj" />
-	</ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Franz.Common.AzureCosmosDB\Franz.Common.AzureCosmosDB.csproj" />
+    <ProjectReference Include="..\Franz.Common.DependencyInjection\Franz.Common.DependencyInjection.csproj" />
+    <ProjectReference Include="..\Franz.Common.DynamoDB\Franz.Common.DynamoDB.csproj" />
+    <ProjectReference Include="..\Franz.Common.EntityFramework.MariaDB\Franz.Common.EntityFramework.MariaDB.csproj" />
+    <ProjectReference Include="..\Franz.Common.EntityFramework.Oracle\Franz.Common.EntityFramework.Oracle.csproj" />
+    <ProjectReference Include="..\Franz.Common.EntityFramework.PostGres\Franz.Common.EntityFramework.PostGres.csproj" />
+    <ProjectReference Include="..\Franz.Common.EntityFramework.SQLServer\Franz.Common.EntityFramework.SQLServer.csproj" />
+    <ProjectReference Include="..\Franz.Common.MongoDB\Franz.Common.MongoDB.csproj" />
+  </ItemGroup>
 </Project>

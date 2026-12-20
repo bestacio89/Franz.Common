@@ -1,10 +1,10 @@
-﻿using System.Reflection;
+using System.Reflection;
 using Franz.Common.AzureCosmosDB.Context;
 using Franz.Common.AzureCosmosDB.Extensions;
 using Franz.Common.EntityFramework;
 using Franz.Common.EntityFramework.Extensions;
 using Franz.Common.EntityFramework.MariaDB.Extensions;
-using Franz.Common.EntityFramework.Oracle.Extensions; // New Import
+using Franz.Common.EntityFramework.Oracle.Extensions;
 using Franz.Common.EntityFramework.Postgres.Extensions;
 using Franz.Common.EntityFramework.SQLServer.Extensions;
 using Franz.Common.Http.EntityFramework.Extensions;
@@ -22,7 +22,7 @@ public static class MultiDatabaseServiceCollectionExtensions
       IConfiguration section)
       where TContext : class
   {
-    var provider = section.GetValue<string>("Provider")?.ToLowerInvariant();
+    var provider = section.GetValue<string>("Provider")?.Trim().ToLowerInvariant();
     if (string.IsNullOrWhiteSpace(provider))
       return;
 
@@ -30,8 +30,7 @@ public static class MultiDatabaseServiceCollectionExtensions
 
     switch (provider)
     {
-      // --- EF Relational ---
-      case "mariadb" or "postgres" or "sqlserver" or "oracle": // Added oracle
+      case "mariadb" or "postgres" or "sqlserver" or "oracle":
         if (!typeof(DbContextBase).IsAssignableFrom(contextType))
           throw new InvalidOperationException(
               $"Provider '{provider}' requires a context inheriting from DbContextBase, " +
@@ -45,7 +44,6 @@ public static class MultiDatabaseServiceCollectionExtensions
         callRelational.Invoke(null, new object[] { services, provider, section });
         break;
 
-      // --- Mongo ---
       case "mongo":
         if (!typeof(MongoDbContext).IsAssignableFrom(contextType))
           throw new InvalidOperationException(
@@ -58,7 +56,6 @@ public static class MultiDatabaseServiceCollectionExtensions
         addMongo?.Invoke(null, new object[] { services, section });
         break;
 
-      // --- Cosmos ---
       case "cosmos":
         if (!typeof(CosmosDbContextBase).IsAssignableFrom(contextType))
           throw new InvalidOperationException(
@@ -70,6 +67,11 @@ public static class MultiDatabaseServiceCollectionExtensions
             .MakeGenericMethod(contextType);
         addCosmos.Invoke(null, new object[] { services, section });
         break;
+
+      case "dynamodb":
+        throw new InvalidOperationException(
+            "DynamoDB does not use a database context. Register it with " +
+            "IServiceCollection.AddDynamoDbDatabase(IConfiguration) instead of RegisterDatabaseForContext<TContext>.");
 
       default:
         throw new InvalidOperationException($"Unsupported provider '{provider}'.");
@@ -95,7 +97,7 @@ public static class MultiDatabaseServiceCollectionExtensions
       "mariadb" => services.AddMariaDatabase<TContext>(config),
       "postgres" => services.AddPostgresDatabase<TContext>(config),
       "sqlserver" => services.AddSqlServerDatabase<TContext>(config),
-      "oracle" => services.AddOracleDatabase<TContext>(config), // Added oracle mapping
+      "oracle" => services.AddOracleDatabase<TContext>(config),
       _ => throw new InvalidOperationException($"Unsupported relational provider '{provider}'.")
     };
 
