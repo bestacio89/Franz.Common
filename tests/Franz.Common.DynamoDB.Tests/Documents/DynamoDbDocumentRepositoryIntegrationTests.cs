@@ -128,6 +128,46 @@ public sealed class DynamoDbDocumentRepositoryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GeneratedCompositeSerializer_PersistsNestedDocumentsPolymorphismAndNativeSets()
+    {
+        var tenantId = Guid.NewGuid();
+        var repository = new DynamoDbDocumentRepository<GeneratedCompositeIntegrationDocument>(
+            _client,
+            new DynamoDbTenantKeyResolver(CreateAccessor(tenantId)),
+            new DynamoDbTableDefinition(TableName, "pk", "sk"),
+            new GeneratedCompositeIntegrationDocumentDynamoDbDocumentSerializer());
+        var document = new GeneratedCompositeIntegrationDocument("COMPOSITE-01")
+        {
+            Order = new GeneratedNestedOrderDocument("ORD-01")
+            {
+                ShippingAddress = new GeneratedAddressDocument("Toulouse") { PostalCode = "31000" },
+                Items = [new GeneratedLineItemDocument("SKU-1", 3)],
+                Locations = new Dictionary<string, GeneratedAddressDocument>(StringComparer.Ordinal)
+                {
+                    ["warehouse"] = new GeneratedAddressDocument("Lyon")
+                }
+            },
+            Payment = new GeneratedBankTransfer("FR761234"),
+            Labels = new HashSet<string>(StringComparer.Ordinal) { "priority", "medical" }
+        };
+
+        var created = await repository.CreateAsync(
+            "generated-composite", DynamoDbKeyValue.FromString("COMPOSITE#01"), document);
+        var loaded = await repository.GetAsync(
+            "generated-composite", DynamoDbKeyValue.FromString("COMPOSITE#01"), consistentRead: true);
+
+        created.Version.Should().Be(1);
+        loaded.Should().NotBeNull();
+        loaded!.Value.DocumentId.Should().Be("COMPOSITE-01");
+        loaded.Value.Order.ShippingAddress!.City.Should().Be("Toulouse");
+        loaded.Value.Order.Items.Should().ContainSingle().Which.Sku.Should().Be("SKU-1");
+        loaded.Value.Order.Locations["warehouse"].City.Should().Be("Lyon");
+        loaded.Value.Payment.Should().BeOfType<GeneratedBankTransfer>()
+            .Which.Iban.Should().Be("FR761234");
+        loaded.Value.Labels.Should().BeEquivalentTo("priority", "medical");
+    }
+
+    [Fact]
     public async Task CreateAndGetAsync_PersistsDocumentAndInitialVersion()
     {
         var repository = CreateRepository(Guid.NewGuid());

@@ -130,6 +130,19 @@ public sealed class GeneratedPaymentDocument
     public IGeneratedPaymentMethod Method { get; init; } = new GeneratedCardPayment("0000");
 }
 
+[DynamoDbDocument]
+public sealed class GeneratedCompositeIntegrationDocument
+{
+    public GeneratedCompositeIntegrationDocument(string documentId) => DocumentId = documentId;
+    public string DocumentId { get; }
+    public GeneratedNestedOrderDocument Order { get; init; } =
+        new("default-order");
+    public IGeneratedPaymentMethod Payment { get; init; } =
+        new GeneratedCardPayment("0000");
+    [DynamoDbSet]
+    public HashSet<string> Labels { get; init; } = new(StringComparer.Ordinal);
+}
+
 public sealed class DynamoDbGeneratedSerializerTests
 {
     [Fact]
