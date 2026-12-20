@@ -217,14 +217,14 @@ public sealed class DynamoDbDocumentGenerator : IIncrementalGenerator
         builder.AppendLine("{");
         builder.AppendLine("    private static global::System.Collections.Generic.List<T> ReadList<T>(global::Amazon.DynamoDBv2.Model.AttributeValue attribute, global::System.Func<global::Amazon.DynamoDBv2.Model.AttributeValue, T> deserialize)");
         builder.AppendLine("    {");
-        builder.AppendLine("        if (attribute.L is null) throw new global::System.FormatException(\\"Expected DynamoDB list attribute.\\");");
+        builder.AppendLine("        if (attribute.L is null) throw new global::System.FormatException(\"Expected DynamoDB list attribute.\");");
         builder.AppendLine("        var values = new global::System.Collections.Generic.List<T>(attribute.L.Count);");
         builder.AppendLine("        foreach (var item in attribute.L) values.Add(deserialize(item));");
         builder.AppendLine("        return values;");
         builder.AppendLine("    }");
         builder.AppendLine("    private static global::System.Collections.Generic.Dictionary<string, T> ReadDictionary<T>(global::Amazon.DynamoDBv2.Model.AttributeValue attribute, global::System.Func<global::Amazon.DynamoDBv2.Model.AttributeValue, T> deserialize)");
         builder.AppendLine("    {");
-        builder.AppendLine("        if (attribute.M is null) throw new global::System.FormatException(\\"Expected DynamoDB map attribute.\\");");
+        builder.AppendLine("        if (attribute.M is null) throw new global::System.FormatException(\"Expected DynamoDB map attribute.\");");
         builder.AppendLine("        var values = new global::System.Collections.Generic.Dictionary<string, T>(attribute.M.Count, global::System.StringComparer.Ordinal);");
         builder.AppendLine("        foreach (var entry in attribute.M) values.Add(entry.Key, deserialize(entry.Value));");
         builder.AppendLine("        return values;");
