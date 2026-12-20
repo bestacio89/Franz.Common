@@ -9,6 +9,9 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <Description>Roslyn incremental source generator for compile-time, strongly typed DynamoDB document serializers in Franz.Common.</Description>
+    <PackageTags>Franz;DynamoDB;AWS;Roslyn;SourceGenerator;Analyzer</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />

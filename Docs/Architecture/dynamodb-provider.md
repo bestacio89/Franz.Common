@@ -2,7 +2,7 @@
 
 ## Status
 
-DDB-01 establishes the provider package boundary, AWS SDK client registration and a repeatable ExtendDB integration fixture. DDB-02 adds typed primary-key values and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. DDB-04 adds tenant-scoped base-table Query and authenticated pagination. DDB-05 adds native version-aware transactions and explicitly non-atomic batch deletion. DDB-06 is approved: it adds an optional DynamoDB-specific incremental source generator while preserving manual serializers, plus a narrowly scoped AWS SDK/client/serializer Native AOT smoke application. DDB-06A/B are implemented; DDB-06C composite serialization is implemented on the active branch and awaiting CI acceptance; DDB-06D AOT qualification remains pending.
+DDB-01 establishes the provider package boundary, AWS SDK client registration and a repeatable ExtendDB integration fixture. DDB-02 adds typed primary-key values and tenant-aware partition-key resolution. DDB-03 adds explicit document serialization, tenant-resolved point persistence and optimistic concurrency. DDB-04 adds tenant-scoped base-table Query and authenticated pagination. DDB-05 adds native version-aware transactions and explicitly non-atomic batch deletion. DDB-06 is approved: it adds an optional DynamoDB-specific incremental source generator while preserving manual serializers, plus a narrowly scoped AWS SDK/client/serializer Native AOT smoke application. DDB-06A, DDB-06B and DDB-06C are merged and CI-verified. DDB-06D adds the AOT smoke executable, analyzer-only package validation, diagnostic release-tracking governance and release-workflow validation; its CI acceptance remains pending.
 
 The provider is greenfield. Its design must preserve DynamoDB-native semantics rather than emulate relational EF Core behavior.
 
@@ -254,11 +254,11 @@ Do not check in a permanently failing test project, speculative test files exclu
 - CancellationToken is propagated to BatchWriteItem.
 - Batch operations are never described or tested as atomic; conditional writes are not emulated through BatchWriteItem.
 
-### DDB-06 — Mapping and Native AOT qualification (approved design; DDB-06C implementation in progress)
+### DDB-06 — Mapping and Native AOT qualification (approved design; DDB-06A/B/C complete; DDB-06D active)
 
 ### DDB-06C implementation progress
 
-The active DDB-06C branch currently implements generated ordered lists/arrays as DynamoDB L attributes, string-keyed dictionaries and explicitly annotated nested documents as M attributes, and opt-in native sets as SS/NS/BS. Set metadata is accepted only for HashSet<T>, ISet<T> and IReadOnlySet<T> with non-nullable string, enum, numeric or byte[] elements. Empty sets, null members, duplicate logical values and non-finite floating-point values are rejected. Binary set values use byte-content equality and defensive copies. Closed interface polymorphism is implemented through explicit discriminator metadata and a closed set of sealed derived document types. Unknown runtime types and persisted discriminators fail closed. Nested serializers are reused through generated static readonly fields. Final package-consumption/parity validation remains outstanding. CI is authoritative for acceptance; source presence is not a claim that the checkpoint has passed validation.
+DDB-06C is merged and CI-verified. The generator emits ordered lists/arrays as DynamoDB L attributes, string-keyed dictionaries and explicitly annotated nested documents as M attributes, and opt-in native sets as SS/NS/BS. Set metadata is accepted only for HashSet<T>, ISet<T> and IReadOnlySet<T> with non-nullable string, enum, numeric or byte[] elements. Empty sets, null members, duplicate logical values and non-finite floating-point values are rejected. Binary set values use byte-content equality and defensive copies. Closed interface polymorphism is implemented through explicit discriminator metadata and a closed set of sealed derived document types. Unknown runtime types and persisted discriminators fail closed. Nested serializers are reused through generated static readonly fields. The final package-consumption, manual/generated parity, ExtendDB integration and isolated NuGet consumer checks passed in CI run 50681720252 (12/12 jobs).
 
 **Architecture decision**
 
@@ -298,7 +298,7 @@ This decision avoids forcing DynamoDB's typed attribute model through `Franz.Com
 **AOT and trimming**
 
 - Add `tests/Franz.Common.DynamoDB.AotSmokeTest` as a minimal consumer executable with `PublishAot`, trimming and trim analysis enabled; linker warnings in the supported path are treated as errors.
-- The smoke app registers `IAmazonDynamoDB` through `AddFranzDynamoDb`, exercises both a generated serializer and a hand-written serializer, and executes a representative SDK operation path against a controlled local endpoint or test double without requiring a live AWS account.
+- The smoke app registers `IAmazonDynamoDB` through `AddFranzDynamoDb`, exercises both a generated composite serializer and a hand-written serializer, and executes `ListTablesAsync` against a one-request local HTTP endpoint without requiring a live AWS account or managed DynamoDB resource.
 - The test validates the client construction/DI path and the serializer pipeline only. It is not a database-provider AOT qualification and does not prove all SDK operations, AWS service behaviors or arbitrary consumer models are AOT-safe.
 - Publish with PublishAot and trimming enabled completes without unexplained warnings.
 - The native executable runs the smoke scenario.

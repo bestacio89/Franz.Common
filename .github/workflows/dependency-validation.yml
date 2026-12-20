@@ -260,6 +260,7 @@ jobs:
 
           generator_package="$(find sources/Franz.Common.DynamoDB.Generators/bin/Release -maxdepth 1 -name "Franz.Common.DynamoDB.Generators.${package_version}.nupkg" -print -quit)"
           test -n "$generator_package"
+          python3 scripts/validate_dynamodb_generator_package.py --package "$generator_package" --version "$package_version"
           package_files="$(unzip -Z1 "$generator_package")"
           grep -Fx 'analyzers/dotnet/cs/Franz.Common.DynamoDB.Generators.dll' <<< "$package_files"
 
@@ -399,6 +400,9 @@ jobs:
           - package: Serialization
             project: tests/Franz.Common.Serialization.AotSmokeTest/Franz.Common.Serialization.AotSmokeTest.csproj
             executable: tests/Franz.Common.Serialization.AotSmokeTest/bin/Release/net10.0/linux-x64/publish/Franz.Common.Serialization.AotSmokeTest
+          - package: DynamoDB
+            project: tests/Franz.Common.DynamoDB.AotSmokeTest/Franz.Common.DynamoDB.AotSmokeTest.csproj
+            executable: tests/Franz.Common.DynamoDB.AotSmokeTest/bin/Release/net10.0/linux-x64/publish/Franz.Common.DynamoDB.AotSmokeTest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
